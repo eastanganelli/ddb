@@ -1,0 +1,21 @@
+# Compilacion
+build/
+dist/
+*.zip
+
+# Salida de ddb-dev dentro de un proyecto
+.ddb/
+
+# Identidad y emparejamientos: contienen claves privadas
+*.pem
+/ddb-home/
+
+# Editores y sistema
+.vscode/
+.idea/
+.vs/
+.cache/
+compile_commands.json
+*.swp
+.DS_Store
+Thumbs.db

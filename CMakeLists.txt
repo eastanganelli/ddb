@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.20)
+project(ddb VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+find_package(Threads)
+
+file(GLOB MBEDTLS_SRC CONFIGURE_DEPENDS third_party/mbedtls/library/*.c)
+add_library(ddb_common STATIC
+  ${MBEDTLS_SRC}
+  src/common/util.cpp src/common/net.cpp src/common/channel.cpp
+  src/common/trust.cpp src/common/discovery.cpp src/common/relay.cpp)
+target_include_directories(ddb_common PUBLIC src/common)
+target_include_directories(ddb_common SYSTEM PUBLIC third_party/mbedtls/include third_party/mdns)
+target_compile_definitions(ddb_common PUBLIC
+  MBEDTLS_USER_CONFIG_FILE="${CMAKE_CURRENT_SOURCE_DIR}/src/common/mbedtls_user_config.h")
+target_link_libraries(ddb_common PUBLIC Threads::Threads)
+if(WIN32)
+  target_compile_definitions(ddb_common PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(ddb_common PUBLIC ws2_32 iphlpapi bcrypt advapi32 shell32)
+endif()
+
+add_executable(ddb src/ddb/main.cpp)
+add_executable(ddbd src/ddbd/main.cpp src/ddbd/apps.cpp src/ddbd/autostart.cpp src/ddbd/debug_output.cpp
+  src/ddbd/process_posix.cpp src/ddbd/process_win.cpp)
+foreach(t ddb ddbd)
+  target_link_libraries(${t} PRIVATE ddb_common)
+  if(NOT MSVC)
+    target_compile_options(${t} PRIVATE -Wall -Wextra)
+  endif()
+endforeach()
+
+option(DDB_TESTS "Compilar las pruebas" OFF)
+if(DDB_TESTS)
+  add_executable(ddb-hostile tests/hostile.cpp)
+  target_link_libraries(ddb-hostile PRIVATE ddb_common)
+endif()

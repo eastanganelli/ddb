@@ -1,0 +1,12 @@
+# Código de terceros
+
+La licencia MIT de este repositorio no cubre lo que está en `third_party/`, que conserva la suya.
+
+| Componente | Versión | Licencia | Cambios |
+|---|---|---|---|
+| [mbedTLS](https://github.com/Mbed-TLS/mbedtls) | 3.6.8 | Apache-2.0 o GPL-2.0-or-later, a elección (`third_party/mbedtls/LICENSE`) | Solo `library/` e `include/`, sin modificar. Se configura desde `src/common/mbedtls_user_config.h` |
+| [mdns](https://github.com/mjansson/mdns) | copia de `mdns.h` | Dominio público (`third_party/mdns/LICENSE`) | `<Winsock2.h>` y `<Ws2tcpip.h>` en minúsculas, para compilar desde Linux |
+
+Los binarios que genera `build-all.sh` enlazan además las bibliotecas de C y C++ que trae Zig. Revisá sus licencias si vas a distribuirlos.
+
+La imagen del contenedor instala herramientas con licencias propias (GDB y gdbserver, netcoredbg, .NET SDK, Node, Rust, uv). No forman parte de este repositorio. Con `ddb-dev debug --break`, el debugger se copia a la PC de prueba junto con la app: no lo incluyas en lo que distribuyas.

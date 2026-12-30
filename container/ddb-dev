@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ddb-dev: compila un proyecto para el equipo emparejado, lo ejecuta o lo debuggea ahi.
+# Lo especifico de cada lenguaje vive en recipes/<lenguaje>.sh; ddb y ddbd solo mueven y lanzan archivos.
+set -euo pipefail
+RECIPES=${DDB_RECIPES:-/opt/ddb/recipes}
+export DDB_SHARE=${DDB_SHARE:-/opt/ddb}
+
+usage() { cat <<'U'
+ddb-dev <run|debug|build> [carpeta] [opciones] [-- argumentos de la app]
+
+  run      compila, instala lo que cambio, inicia y muestra el log
+  debug    igual, pero en modo Debug: logs en vivo y completos, tambien los que no van a stdout
+  build    solo compila en <carpeta>/.ddb/out
+
+  --lang L       dotnet | cpp | rust | python | node | electron (por defecto, se detecta)
+  --break        (con debug) la app espera a que conectes un debugger, para usar breakpoints
+  --env K=V      variable de entorno para la app (se puede repetir)
+  --id NOMBRE    nombre de la app en el equipo (por defecto, el de la carpeta)
+  --project F    .csproj, binario de Cargo o script principal, si hay varios
+  --exe NOMBRE   ejecutable a iniciar, si la compilacion genera varios
+  --target T     windows-x64 | linux-x64 | linux-arm64 | macos-x64 | macos-arm64 (por defecto, el del equipo)
+  -s EQUIPO      equipo, si hay varios emparejados
+U
+}
+die() { echo "error: $*" >&2; exit 1; }
+unsupported() { die "$LANG_: $1 no esta soportado para $TARGET"; }
+
+MODE=${1:-}; shift || true
+case $MODE in run|debug|build) ;; -h|--help) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+SRC=. LANG_= ID= PROJECT= EXE= TARGET= BREAK= DEVICE=() APP_ARGS=() USER_ENVS=()
+while (($#)); do
+  case $1 in
+    --env|--lang|--id|--project|--exe|--target|-s) (($# > 1)) || die "falta el valor de $1" ;;&
+    --break) BREAK=1; shift ;;
+    --env) USER_ENVS+=("$2"); shift 2 ;;
+    --lang) LANG_=$2; shift 2 ;;
+    --id) ID=$2; shift 2 ;;
+    --project) PROJECT=$2; shift 2 ;;
+    --exe) EXE=$2; shift 2 ;;
+    --target) TARGET=$2; shift 2 ;;
+    -s) DEVICE=(-s "$2"); shift 2 ;;
+    --) shift; APP_ARGS=("$@"); break ;;
+    -h|--help) usage; exit 0 ;;
+    -*) die "opcion desconocida: $1" ;;
+    *) SRC=$1; shift ;;
+  esac
+done
+[[ -z $BREAK || $MODE == debug ]] || die "--break solo sirve con debug"
+SRC=$(cd "$SRC" 2>/dev/null && pwd) || die "no existe la carpeta del proyecto"
+
+detect() {
+  if [[ -f $SRC/package.json ]]; then
+    jq -e '(.dependencies.electron // .devDependencies.electron) != null' "$SRC/package.json" >/dev/null && echo electron || echo node
+  elif compgen -G "$SRC/*.csproj" >/dev/null || compgen -G "$SRC/*.sln*" >/dev/null; then echo dotnet
+  elif [[ -f $SRC/Cargo.toml ]]; then echo rust
+  elif [[ -f $SRC/CMakeLists.txt ]]; then echo cpp
+  elif [[ -f $SRC/pyproject.toml || -f $SRC/requirements.txt ]] || compgen -G "$SRC/*.py" >/dev/null; then echo python
+  else die "no reconozco el lenguaje: indica --lang"; fi
+}
+[[ -n $LANG_ ]] || LANG_=$(detect)
+[[ $LANG_ =~ ^[a-z]+$ && -f $RECIPES/$LANG_.sh ]] || die "no hay receta para \"$LANG_\""
+
+if [[ -z $ID ]]; then ID=$(basename "$SRC" | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//; s/\.*$//'); fi
+[[ -n $ID ]] || die "indica --id"
+if [[ -z $TARGET ]]; then
+  read -r os arch _ < <(ddb "${DEVICE[@]}" info) || die "no se pudo consultar el equipo (o indica --target)"
+  TARGET=$os-$arch
+fi
+case $TARGET in windows-x64|linux-x64|linux-arm64|macos-x64|macos-arm64) ;; *) die "destino no soportado: $TARGET" ;; esac
+OS=${TARGET%-*} ARCH=${TARGET#*-}
+
+WORK=$SRC/.ddb OUT=$SRC/.ddb/out/$TARGET
+mkdir -p "$WORK"; echo '*' >"$WORK/.gitignore"
+rm -rf "$OUT"; mkdir -p "$OUT/.ddb"
+
+# Las recetas completan estas variables:
+RUN_ARGS=()      # argumentos que van antes de los de la app
+ENVS=()          # variables KEY=valor
+FORWARDS=()      # puertos LOCAL:REMOTO para el debugger
+EXEC=()          # si no esta vacio: servidor de debug por stdio, publicado en LISTEN
+LISTEN=
+LAUNCH=          # configuracion de VS Code (JSON)
+remote_dir() { ddb "${DEVICE[@]}" path "$ID"; }
+
+echo "[$LANG_] compilando para $TARGET"
+# shellcheck source=/dev/null
+source "$RECIPES/$LANG_.sh"
+recipe_build
+rmdir "$OUT/.ddb" 2>/dev/null || true
+if [[ -n $BREAK ]]; then recipe_debug
+elif [[ $MODE == debug ]] && declare -F recipe_logs >/dev/null; then recipe_logs; fi
+[[ $MODE != build ]] || { echo "Listo: $OUT (ejecutable: $EXE)"; exit 0; }
+
+if [[ -n $BREAK ]]; then
+  ddb "${DEVICE[@]}" install "$OUT" --id "$ID" --exe "$EXE"
+  if declare -F recipe_launch >/dev/null; then LAUNCH=$(recipe_launch); fi
+  jq -n --argjson c "$LAUNCH" '{version:"0.2.0",configurations:($c|if type=="array" then . else [.] end)}' >"$WORK/launch.json"
+  echo "Esperando al debugger. Configuracion para VS Code: $WORK/launch.json"
+  [[ -z ${ATTACH_HINT:-} ]] || echo "O desde la terminal: $ATTACH_HINT"
+fi
+if ((${#EXEC[@]})); then
+  opts=()
+  for e in "${ENVS[@]}" "${USER_ENVS[@]}"; do opts+=(--env "$e"); done
+  exec ddb "${DEVICE[@]}" exec "$ID" --listen "$LISTEN" "${opts[@]}" -- "${EXEC[@]}"
+fi
+opts=()
+for e in "${ENVS[@]}" "${USER_ENVS[@]}"; do opts+=(--env "$e"); done
+for f in "${FORWARDS[@]}"; do opts+=(--forward "$f"); done
+exec ddb "${DEVICE[@]}" run "$OUT" --id "$ID" --exe "${START_EXE:-$EXE}" "${opts[@]}" -- "${RUN_ARGS[@]}" "${APP_ARGS[@]}"
