@@ -2,6 +2,8 @@
 source "$RECIPES/native-common.sh"
 recipe_build() {
   [[ -f $SRC/CMakeLists.txt ]] || die "falta CMakeLists.txt"
+  need cmake ninja
+  case $TARGET in windows-x64) need x86_64-w64-mingw32-g++-posix ;; linux-x64) need g++ ;; *) need zig ;; esac
   local type=Release flags=() b
   [[ $MODE == debug ]] && type=Debug
   b=$WORK/build/$TARGET-$type

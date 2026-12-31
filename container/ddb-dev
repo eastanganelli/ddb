@@ -23,6 +23,9 @@ ddb-dev <run|debug|build> [carpeta] [opciones] [-- argumentos de la app]
 U
 }
 die() { echo "error: $*" >&2; exit 1; }
+need() {  # la imagen liviana no trae toolchains
+  local t; for t; do command -v "$t" >/dev/null || die "$LANG_: falta $t en este contenedor (ver \"Imagen liviana\" en docs/USO.md)"; done
+}
 unsupported() { die "$LANG_: $1 no esta soportado para $TARGET"; }
 
 MODE=${1:-}; shift || true

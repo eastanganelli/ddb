@@ -26,7 +26,30 @@ docker build -t ddb-dev -f container/Dockerfile .
 
 La primera vez tarda, porque baja todos los toolchains y compila los agentes.
 
+**Imagen liviana**
+
+`ghcr.io/eastanganelli/ddb` trae solo `ddb`, `ddb-dev` y las recetas, sin compiladores. Sumale lo que use tu proyecto. Por ejemplo, para C++:
+
+```dockerfile
+FROM ghcr.io/eastanganelli/ddb:latest
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      g++ cmake ninja-build g++-mingw-w64-x86-64-posix
+```
+
+| Lenguaje | Qué necesita |
+|---|---|
+| C++ | `cmake`, `ninja-build` y `g++` (Linux x64), `g++-mingw-w64-x86-64-posix` (Windows) o Zig (macOS y Linux arm64) |
+| Rust | `cargo` con el target de destino, y `g++` o `g++-mingw-w64-x86-64-posix`; para macOS y Linux arm64, `cargo-zigbuild` y Zig |
+| .NET | SDK de .NET y `libicu74` |
+| Python | `uv` |
+| Node | Node con `npm` |
+| Electron | lo de Node y `@electron/packager` |
+
+`--break` pide además el debugger: `gdb` y `gdbserver` en C++ y Rust (para Windows, `gdb-mingw-w64` y `gdb-mingw-w64-target`), o `netcoredbg` en `/opt/ddb/netcoredbg/<destino>` para .NET. Las versiones que usa la imagen completa están en `container/Dockerfile`.
+
 **Agentes**
+
+Si hay un release publicado, bajá el de tu sistema desde [Releases](https://github.com/eastanganelli/ddb/releases). Para compilarlos vos:
 
 ```bash
 docker build --target agents -o dist -f container/Dockerfile .

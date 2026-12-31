@@ -1,5 +1,5 @@
-# Compila un binario (ddb o ddbd) para los cinco destinos y comprueba que arranque en cada sistema real.
-# No corre solo: lo llaman ddb.yml, ddbd.yml y release.yml.
+# Compila ddb o ddbd para los cinco destinos, lo prueba y publica un release con los binarios.
+# No corre solo: lo llaman ddb.yml y ddbd.yml cuando se sube un tag <binario>-<release|debug>-<X.Y.Z>.
 name: build
 on:
   workflow_call:
@@ -8,13 +8,38 @@ on:
         description: ddb o ddbd
         required: true
         type: string
+    outputs:
+      kind:
+        description: release o debug
+        value: ${{ jobs.tag.outputs.kind }}
+      version:
+        description: X.Y.Z
+        value: ${{ jobs.tag.outputs.version }}
 
 permissions:
   contents: read
 
 jobs:
+  tag:
+    name: leer el tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      kind: ${{ steps.tag.outputs.kind }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        env:
+          BIN: ${{ inputs.bin }}
+        run: |
+          [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME =~ ^$BIN-(release|debug)-([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
+            { echo "::error::tag invalido: $GITHUB_REF_NAME. Usa $BIN-release-X.Y.Z o $BIN-debug-X.Y.Z"; exit 1; }
+          echo "kind=${BASH_REMATCH[1]}" >>"$GITHUB_OUTPUT"
+          echo "version=${BASH_REMATCH[2]}" >>"$GITHUB_OUTPUT"
+
   compile:
     name: compilar ${{ matrix.target }}
+    needs: tag
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -22,8 +47,9 @@ jobs:
       matrix:
         target: [windows-x64, linux-x64, linux-arm64, macos-arm64, macos-x64]
     env:
-      BINS: ${{ inputs.bin }}
+      BIN: ${{ inputs.bin }}
       TARGET: ${{ matrix.target }}
+      BUILD_TYPE: ${{ needs.tag.outputs.kind == 'debug' && 'Debug' || 'Release' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +66,13 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/zig"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: Compilar
-        run: bash build-all.sh "$TARGET"
+        run: BINS=$BIN bash build-all.sh "$TARGET"
+      # Las pruebas usan los dos binarios; al artifact va solo el que pide el tag.
+      - name: Pruebas de punta a punta
+        if: matrix.target == 'linux-x64'
+        run: |
+          OUT=dist-e2e bash build-all.sh "$TARGET"
+          tests/e2e.sh "dist-e2e/$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.bin }}-${{ matrix.target }}
@@ -73,3 +105,32 @@ jobs:
         run: |
           chmod +x bin/*
           "./bin/$BIN" --help
+
+  release:
+    name: publicar el release
+    needs: [tag, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # crear el release
+    env:
+      BIN: ${{ inputs.bin }}
+      KIND: ${{ needs.tag.outputs.kind }}
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.bin }}-*
+          path: artifacts
+      - run: bash .github/package.sh "$BIN" "$KIND" "$VERSION" artifacts release
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="$BIN $VERSION" flags=()
+          [[ $KIND == release ]] || { title+=" (debug)"; flags=(--prerelease); }
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$title" \
+            --notes "Binarios de $BIN $VERSION ($KIND) para Windows, Linux y macOS. No estan firmados. Verificalos con SHA256SUMS." "${flags[@]}"

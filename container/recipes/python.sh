@@ -13,12 +13,13 @@ uv_install() {  # solo wheels: no se puede compilar una extension para otro sist
   uv pip install --quiet --python-platform "$(uv_platform)" --python-version "$PYTHON_TARGET_VERSION" --only-binary :all: "$@"
 }
 recipe_build() {
+  need uv
   local key dir bin runtime=$WORK/runtime/python
   case $TARGET in
     windows-x64) key=windows-x86_64-none ;; linux-x64) key=linux-x86_64-gnu ;; linux-arm64) key=linux-aarch64-gnu ;;
     macos-x64) key=macos-x86_64-none ;; macos-arm64) key=macos-aarch64-none ;;
   esac
-  find_runtime() { find "$runtime" -maxdepth 1 -type d -name "cpython-$PYTHON_TARGET_VERSION.*-$key" 2>/dev/null | sort -V | tail -1; }
+  find_runtime() { find "$runtime" -maxdepth 1 -type d -name "cpython-$PYTHON_TARGET_VERSION.*-$key" 2>/dev/null | sort -V | tail -1 || true; }
   dir=$(find_runtime)
   if [[ -z $dir ]]; then
     # uv puede avisar que no logra ejecutar un Python de otro sistema: lo que importa es que quede extraido.

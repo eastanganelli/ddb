@@ -11,6 +11,7 @@ recipe_build() {
   esac
   [[ $MODE == debug ]] || args+=(--release)
   [[ -z $PROJECT ]] || args+=(--bin "$PROJECT")
+  need cargo; [[ $cmd == build ]] || need cargo-zigbuild zig
   mapfile -t bins < <(cd "$SRC" && CARGO_TARGET_DIR="$WORK/cargo" cargo $cmd --target $triple "${args[@]}" \
     --message-format=json-render-diagnostics | jq -r 'select(.reason=="compiler-artifact" and .executable!=null) | .executable')
   ((${#bins[@]})) || die "cargo no genero ejecutables"

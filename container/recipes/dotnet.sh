@@ -1,5 +1,6 @@
 # .NET. Publica autocontenido: el equipo no necesita tener .NET instalado. shellcheck shell=bash
 recipe_build() {
+  need dotnet
   local rid config=Release files win=()
   case $TARGET in windows-x64) rid=win-x64 ;; macos-*) rid=osx-$ARCH ;; *) rid=$TARGET ;; esac
   [[ $MODE == debug ]] && config=Debug

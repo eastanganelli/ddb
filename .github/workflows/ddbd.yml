@@ -1,30 +1,18 @@
-# Agente: corre en la PC de prueba.
+# Agente, corre en la PC de prueba. Tags: ddbd-release-1.0.5, ddbd-debug-1.0.5.
 name: ddbd
 on:
   push:
-    branches: [main]
-    paths: &paths
-      - src/common/**
-      - src/ddbd/**
-      - third_party/**
-      - cmake/**
-      - CMakeLists.txt
-      - build-all.sh
-      - .github/workflows/build.yml
-      - .github/workflows/ddbd.yml
-  pull_request:
-    paths: *paths
-  workflow_dispatch:
+    tags:
+      - "ddbd-release-[0-9]+.[0-9]+.[0-9]+"
+      - "ddbd-debug-[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
   contents: read
 
-concurrency:
-  group: ddbd-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
+    permissions:
+      contents: write # crear el release
     uses: ./.github/workflows/build.yml
     with:
       bin: ddbd

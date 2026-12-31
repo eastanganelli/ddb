@@ -1,6 +1,7 @@
 # Electron, empaquetado con @electron/packager. shellcheck shell=bash
 source "$RECIPES/node.sh"
 recipe_build() {
+  need npm electron-packager
   # El .app de macOS usa enlaces simbolicos y exige rehacer la firma: ddb todavia no lo cubre.
   [[ $OS != macos ]] || unsupported "empaquetar"
   export ELECTRON_SKIP_BINARY_DOWNLOAD=1   # el binario para Linux del contenedor no hace falta

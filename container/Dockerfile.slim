@@ -1,0 +1,21 @@
+# Imagen minima: ddb, ddb-dev y sus recetas, sin ningun toolchain. Cada proyecto suma encima lo que usa.
+# Los binarios ya compilados llegan en un contexto aparte, con amd64/ddb y arm64/ddb:
+#   docker build --build-context bin=<carpeta> -t ddb -f container/Dockerfile.slim .
+# Para tener todos los lenguajes en una sola imagen: container/Dockerfile.
+FROM ubuntu:24.04
+# jq lo necesita ddb-dev; ca-certificates, cualquier toolchain que se instale despues.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates jq \
+ && rm -rf /var/lib/apt/lists/*
+COPY container/recipes /opt/ddb/recipes
+COPY container/cmake/mingw.cmake cmake/zig.cmake /opt/ddb/cmake/
+COPY container/ddb_live_output.c /opt/ddb/
+COPY LICENSE THIRD_PARTY.md /opt/ddb/licenses/
+COPY third_party/mbedtls/LICENSE /opt/ddb/licenses/LICENSE-mbedtls
+COPY --chmod=755 container/ddb-dev /usr/local/bin/ddb-dev
+ARG TARGETARCH
+COPY --from=bin --chmod=755 $TARGETARCH/ddb /usr/local/bin/ddb
+# Montar un volumen aca conserva el emparejamiento al recrear el contenedor.
+ENV DDB_HOME=/ddb-home LANG=C.UTF-8
+VOLUME /ddb-home
+WORKDIR /work
+CMD ["bash"]

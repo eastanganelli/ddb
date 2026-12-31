@@ -29,6 +29,8 @@ ddb pair 192.168.1.50:51234      # la dirección que mostró ddbd pair; una sola
 ddb-dev debug                    # compila, instala, inicia y muestra los logs en vivo
 ```
 
+Hay también una [imagen liviana](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, sin compiladores, para sumarle solo lo que use tu proyecto.
+
 ## Documentación
 
 - [Guía de uso](docs/USO.md): instalación, emparejamiento, debug, comandos y problemas frecuentes.

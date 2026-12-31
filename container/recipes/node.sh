@@ -15,6 +15,7 @@ project_build() {
 copy_project() { tar -C "$SRC" --exclude=./node_modules --exclude=./.git --exclude=./.ddb -cf - . | tar -C "$1" -xf -; }
 
 recipe_build() {
+  need npm
   project_build
   mkdir -p "$OUT/app"
   copy_project "$OUT/app"

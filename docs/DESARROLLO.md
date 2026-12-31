@@ -47,7 +47,7 @@ src/ddbd/       agente
   process_*     lanzar y matar árboles de procesos (posix, win)
   debug_output  captura de OutputDebugString (Windows)
   autostart     inicio con la sesión
-container/      Dockerfile, ddb-dev, recetas y ddb_live_output.c
+container/      Dockerfile (completo), Dockerfile.slim, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
 tests/          e2e.sh y hostile.cpp
 .github/        pipelines y empaquetado de releases
@@ -76,6 +76,7 @@ o sin Docker, con CMake 3.20 o posterior, Ninja y [Zig](https://ziglang.org) 0.1
 ./build-all.sh                 # todos, en dist/
 ./build-all.sh windows-x64     # uno solo
 BINS=ddbd ./build-all.sh       # solo el agente
+BUILD_TYPE=Debug ./build-all.sh linux-x64   # sin optimizar y con símbolos
 ```
 
 **Para desarrollar**, en Linux con GCC o Clang:
@@ -122,20 +123,32 @@ No hay pruebas automáticas de las recetas.
 
 ## Integración continua y releases
 
-| Workflow | Cuándo corre | Qué hace |
-|---|---|---|
-| `ddbd.yml`, `ddb.yml` | push a `main` y pull requests que toquen su código | compila ese binario para los cinco destinos y lo ejecuta con `--help` en cada sistema real |
-| `release.yml` | tag `vX.Y.Z` | compila los dos, corre `tests/e2e.sh` con el binario de release y publica un release |
-| `build.yml` | lo llaman los otros | la compilación en sí |
+Los pipelines corren solo al subir un tag, que dice qué compilar, cómo y con qué versión:
 
-Para publicar una versión:
+```
+<ddb|ddbd>-<release|debug>-<X.Y.Z>        por ejemplo: ddbd-release-1.0.5
+```
 
-1. Actualizá `project(ddb VERSION ...)` en `CMakeLists.txt`. Si no coincide con el tag, el pipeline falla antes de compilar.
-2. Subí el commit y después el tag: `git tag v0.1.0` y `git push origin v0.1.0`.
+| Tag | Qué publica |
+|---|---|
+| `ddbd-release-1.0.5` | release con el agente para los cinco destinos |
+| `ddb-release-1.0.5` | release con la CLI para los cinco destinos e imagen `ghcr.io/eastanganelli/ddb:1.0.5` y `:latest` |
+| `ddbd-debug-1.0.5` | lo mismo que `ddbd-release`, sin optimizar y con símbolos; el release queda como preliminar |
+| `ddb-debug-1.0.5` | ídem para la CLI; la imagen es `:1.0.5-debug` y no mueve `:latest` |
 
-El release lleva un `.zip` (Windows) o `.tar.gz` por binario y destino, con sus licencias, y `SHA256SUMS`. Las versiones `0.x` salen marcadas como preliminares. Los binarios no están firmados.
+```bash
+git tag ddbd-release-1.0.5
+git push origin ddbd-release-1.0.5
+```
 
-La versión de Zig está en `build.yml` y en `container/Dockerfile`: cambiala en los dos.
+Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Si algo falla, no se publica nada.
+
+- `ddb` y `ddbd` llevan versiones separadas. El protocolo no tiene número de versión: si cambia, publicá los dos.
+- GitHub no dispara ningún pipeline si se suben más de tres tags en un mismo push.
+- Cada release lleva un `.zip` (Windows) o `.tar.gz` por destino, con sus licencias, y `SHA256SUMS`. Los binarios no están firmados.
+- La versión de Zig está en `build.yml` y en `container/Dockerfile`: cambiala en los dos.
+
+La imagen publicada sale de `container/Dockerfile.slim`, para amd64 y arm64.
 
 ## Qué está probado
 
@@ -258,6 +271,8 @@ Variables que puede definir:
 | `ENVS` | `CLAVE=valor` |
 | `FORWARDS` | puertos `LOCAL:REMOTO` |
 | `EXEC`, `LISTEN` | servidor de debug por stdio y puerto local donde publicarlo |
+
+`need <programa>...` corta con un mensaje claro si falta algo en el contenedor: usala al principio de `recipe_build`.
 
 Ejemplo mínimo, para Go:
 
