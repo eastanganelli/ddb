@@ -36,7 +36,7 @@ fs::path find_program(const std::string& name) {
 }
 
 // Con out == nullptr, el programa usa la consola o las redirecciones de ddb-dev.
-static HANDLE spawn(const fs::path& exe, const std::vector<std::string>& args, HANDLE in, HANDLE out, HANDLE err) {
+static HANDLE spawn(const fs::path& exe, const std::vector<std::string>& args, HANDLE in, HANDLE out, HANDLE err, HANDLE group = nullptr) {
     STARTUPINFOW si{};
     si.cb = sizeof si;
     if (out) {
@@ -47,9 +47,13 @@ static HANDLE spawn(const fs::path& exe, const std::vector<std::string>& args, H
     }
     std::wstring cmd = command_line(exe, args);
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, TRUE, group ? CREATE_SUSPENDED : 0, nullptr, nullptr, &si, &pi)) {
         DWORD e = GetLastError();
         throw Error("no se pudo ejecutar " + to_utf8(exe) + ": " + win_error(e));
+    }
+    if (group) {
+        AssignProcessToJobObject(group, pi.hProcess);
+        ResumeThread(pi.hThread);
     }
     CloseHandle(pi.hThread);
     return pi.hProcess;
@@ -69,20 +73,34 @@ int run(const fs::path& exe, const std::vector<std::string>& args, Output out) {
     return wait_for(spawn(exe, args, GetStdHandle(STD_INPUT_HANDLE), err, err));
 }
 
-int capture(const fs::path& exe, const std::vector<std::string>& args, std::string& out) {
+// process_ es un Job de Windows: docker.exe lanza a docker-compose.exe, y hay que cortar a los dos.
+void Job::stop() {
+    std::lock_guard<std::mutex> l(m_);
+    stopped_ = true;
+    if (process_) TerminateJobObject((HANDLE)process_, 1);
+}
+
+int capture(const fs::path& exe, const std::vector<std::string>& args, std::string& out, Job* job) {
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE r, w;
     if (!CreatePipe(&r, &w, &sa, 0)) throw Error("no se pudo crear un pipe");
     SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
     HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
-    HANDLE p = spawn(exe, args, nul, w, w);
+    HANDLE group = job ? CreateJobObjectW(nullptr, nullptr) : nullptr;
+    HANDLE p = spawn(exe, args, nul, w, w, group);
+    if (job && !job->attach((intptr_t)group)) TerminateJobObject(group, 1);
     CloseHandle(w);
     CloseHandle(nul);
     out.clear();
     char b[4096];
     DWORD n = 0;
-    while (ReadFile(r, b, sizeof b, &n, nullptr) && n) out.append(b, n);
+    while (ReadFile(r, b, sizeof b, &n, nullptr) && n) append_tail(out, b, n);
     CloseHandle(r);
-    return wait_for(p);
+    int code = wait_for(p);
+    if (job) {
+        job->detach();
+        CloseHandle(group);
+    }
+    return code;
 }
 #endif

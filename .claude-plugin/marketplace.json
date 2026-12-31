@@ -1,0 +1,12 @@
+{
+  "name": "ddb",
+  "description": "ddb: compilar en un contenedor y ejecutar o debuggear en otra PC",
+  "owner": { "name": "eastanganelli" },
+  "plugins": [
+    {
+      "name": "ddb-dev",
+      "source": "./plugin",
+      "description": "Claude mira y compila el proyecto con ddb-dev, y ve los errores del compilador"
+    }
+  ]
+}

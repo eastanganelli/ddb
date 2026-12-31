@@ -5,6 +5,7 @@
 - [Generar el contenedor del proyecto](#generar-el-contenedor-del-proyecto)
 - [Emparejar](#emparejar)
 - [Ejecutar y debuggear](#ejecutar-y-debuggear)
+- [Usarlo con Claude (MCP)](#usarlo-con-claude-mcp)
 - [Lenguajes y destinos](#lenguajes-y-destinos)
 - [Referencia de comandos](#referencia-de-comandos)
 - [Dónde queda cada cosa](#dónde-queda-cada-cosa)
@@ -191,6 +192,38 @@ La app queda **esperando** a que conectes un debugger, así que puede parecer co
 Los puertos escuchan en el `127.0.0.1` del contenedor: un editor abierto fuera de él no los ve.
 
 En C++ y Rust también podés usar GDB desde la terminal, con el comando que muestra `ddb-dev`.
+
+## Usarlo con Claude (MCP)
+
+`ddb-dev` incluye un servidor MCP local, para que Claude u otro asistente mire el proyecto, lo compile y vea los errores del compilador. Es opcional: todo lo demás funciona sin IA.
+
+Antes, en la carpeta del proyecto, creá el `compose.yaml` con `ddb-dev init` y corré `ddb-dev build` una vez: la primera construye la imagen y puede tardar más de lo que espera el asistente.
+
+**Claude Code.** Con el link del repositorio alcanza: el plugin baja solo el ejecutable del release. Adentro de Claude Code:
+
+```
+/plugin install ddb-dev --marketplace eastanganelli/ddb
+```
+
+En versiones anteriores a la 2.1.275 son dos pasos: `/plugin marketplace add eastanganelli/ddb` y `/plugin install ddb-dev@ddb`. Usa la carpeta donde abriste Claude Code; con `/mcp` ves si quedó conectado.
+
+**Claude Desktop.** No acepta el link del repositorio. Bajá `ddb-dev-X.Y.Z-claude-desktop.mcpb` desde [Releases](https://github.com/eastanganelli/ddb/releases), abrilo con Claude Desktop y elegí la carpeta del proyecto.
+
+**Sin plugin, o con otro cliente.** Si ya tenés `ddb-dev` en el `PATH`, el servidor es `ddb-dev mcp [carpeta]`, por stdio. En Claude Code, desde la carpeta del proyecto:
+
+```bash
+claude mcp add ddb-dev -- ddb-dev mcp
+```
+
+| Herramienta | Qué hace |
+|---|---|
+| `inspect` | Lista los archivos, muestra los que dicen cómo se compila y avisa si falta `compose.yaml` |
+| `build` | Compila en Release, en el contenedor, y devuelve la salida del compilador |
+
+- Solo accede a la carpeta del proyecto, y no sigue enlaces simbólicos.
+- No puede emparejar equipos ni ejecutar nada en la otra PC. `build` no monta `ddb-home` ni los otros volúmenes, variables o permisos que tenga tu `compose.yaml`.
+- No devuelve los `.env` ni archivos de claves, y tapa sus valores y las credenciales de formato conocido si aparecen en otro lado. No es infalible: no dejes credenciales en el código.
+- Compilar ejecuta los scripts de compilación del proyecto, adentro del contenedor y con acceso a la red. Usalo con proyectos en los que confíes.
 
 ## Lenguajes y destinos
 

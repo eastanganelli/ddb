@@ -1,0 +1,9 @@
+{
+  "name": "ddb-dev",
+  "version": "0.0.2",
+  "description": "Claude mira y compila el proyecto con ddb-dev, y ve los errores del compilador",
+  "author": { "name": "eastanganelli" },
+  "repository": "https://github.com/eastanganelli/ddb",
+  "license": "MIT",
+  "mcpServers": "https://github.com/eastanganelli/ddb/releases/download/ddb-dev-release-0.0.2/ddb-dev-0.0.2-claude-code.mcpb"
+}

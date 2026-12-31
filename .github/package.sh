@@ -17,6 +17,7 @@ for dir in "$IN/$bin"-*/; do
   [[ $bin != ddbd ]] || cp "$ROOT/third_party/ftxui/LICENSE" "$T/$name/LICENSE-ftxui"
   if [[ $bin == ddb-dev ]]; then  # y las bibliotecas de C y C++ que enlaza Zig en cada sistema
     cp "$ROOT"/third_party/licenses/LICENSE-{zig,libcxx} "$T/$name/"
+    cp "$ROOT/third_party/nlohmann/LICENSE" "$T/$name/LICENSE-nlohmann-json"
     case $target in
       windows-*) cp "$ROOT/third_party/licenses/LICENSE-mingw-w64" "$T/$name/" ;;
       linux-*) cp "$ROOT/third_party/licenses/LICENSE-musl" "$T/$name/" ;;
@@ -25,4 +26,10 @@ for dir in "$IN/$bin"-*/; do
   if [[ $ext ]]; then (cd "$T" && zip -qr "$OUT/$name.zip" "$name")
   else tar -C "$T" --owner=0 --group=0 -czf "$OUT/$name.tar.gz" "$name"; fi
 done
+if [[ $bin == ddb-dev ]]; then
+  bash "$ROOT/plugin/mcpb/pack.sh" "$version" "$IN" "$OUT" "$prefix"
+  # El plugin baja el paquete de una version fija: si no es esta, los usuarios siguen con la anterior.
+  plugin=$(jq -r .version "$ROOT/plugin/.claude-plugin/plugin.json")
+  [[ $kind != release || $plugin == "$version" ]] || echo "::warning::plugin/.claude-plugin/plugin.json apunta a ddb-dev $plugin, no a $version"
+fi
 cd "$OUT" && sha256sum "$prefix"-* >SHA256SUMS

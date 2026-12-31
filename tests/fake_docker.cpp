@@ -40,8 +40,9 @@ int main(int argc, char** argv) {
         printf("progreso de build\n");
         return code("FAKE_BUILD_RC");
     }
+    if (starts("compose -f compose.yaml config ")) printf("WARNING: advertencia previa\nmi-app-dev\n");
     if (starts("compose -f compose.yaml run ") || starts("run ")) {
-        printf("salida de la app\n");
+        printf("%s\n", var("FAKE_OUTPUT", "salida de la app").c_str());
         fflush(stdout);
         std::this_thread::sleep_for(std::chrono::seconds(code("FAKE_SLEEP")));
         return code("FAKE_RUN_RC");

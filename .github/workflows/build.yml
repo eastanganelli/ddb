@@ -138,7 +138,7 @@ jobs:
         if: inputs.bin == 'ddb-dev'
         with:
           python-version: "3.13"
-      - name: Pruebas del lanzador
+      - name: Pruebas del lanzador y del servidor MCP
         if: inputs.bin == 'ddb-dev'
         shell: bash
         env:
@@ -148,6 +148,7 @@ jobs:
         run: |
           chmod +x fake/*
           python repo/tests/launcher.py "bin/ddb-dev$EXT" "fake/fake-docker$EXT"
+          python repo/tests/mcp.py "bin/ddb-dev$EXT" "fake/fake-docker$EXT"
 
   release:
     name: publicar el release

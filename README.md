@@ -34,6 +34,16 @@ There is also a [slim image](docs/USO.md#instalación), `ghcr.io/eastanganelli/d
 
 With `ddb-dev` installed on your machine (Windows, Linux or macOS) you never need to open the container: `ddb-dev init` writes a minimal `compose.yaml` for your project, and `ddb-dev run` or `debug` do the rest. See [the guide](docs/USO.md#generar-el-contenedor-del-proyecto).
 
+## With Claude
+
+In Claude Code, to let it inspect and build your project and see the compiler errors:
+
+```
+/plugin install ddb-dev --marketplace eastanganelli/ddb
+```
+
+For Claude Desktop and other MCP clients, see [the guide](docs/USO.md#usarlo-con-claude-mcp).
+
 ## Documentation
 
 The guides and the messages printed by the tools are in Spanish.

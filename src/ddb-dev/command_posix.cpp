@@ -73,7 +73,13 @@ int run(const fs::path& exe, const std::vector<std::string>& args, Output out) {
     return wait_for(spawn(exe, args, &fa));
 }
 
-int capture(const fs::path& exe, const std::vector<std::string>& args, std::string& out) {
+void Job::stop() {
+    std::lock_guard<std::mutex> l(m_);
+    stopped_ = true;
+    if (process_) kill((pid_t)process_, SIGTERM);
+}
+
+int capture(const fs::path& exe, const std::vector<std::string>& args, std::string& out, Job* job) {
     int p[2];
     if (pipe(p) != 0) throw Error("no se pudo crear un pipe");
     fcntl(p[0], F_SETFD, FD_CLOEXEC);
@@ -84,15 +90,17 @@ int capture(const fs::path& exe, const std::vector<std::string>& args, std::stri
     posix_spawn_file_actions_adddup2(&fa, p[1], 1);
     posix_spawn_file_actions_adddup2(&fa, p[1], 2);
     pid_t pid = spawn(exe, args, &fa);
+    if (job && !job->attach(pid)) kill(pid, SIGTERM);
     close(p[1]);
     out.clear();
     char b[4096];
     for (;;) {
         ssize_t n = read(p[0], b, sizeof b);
-        if (n > 0) out.append(b, (size_t)n);
+        if (n > 0) append_tail(out, b, (size_t)n);
         else if (n == 0 || errno != EINTR) break;
     }
     close(p[0]);
+    if (job) job->detach();  // antes de esperarlo: despues, el PID puede ser de otro
     return wait_for(pid);
 }
 #endif

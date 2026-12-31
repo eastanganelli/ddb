@@ -45,6 +45,8 @@ src/common/     compartido por ddb y ddbd
   util          rutas UTF-8, archivos, SHA-256, validación
 src/ddb/        CLI
 src/ddb-dev/    lanzador para la máquina de desarrollo
+  docker        lo que comparten el lanzador y el servidor MCP
+  mcp           servidor MCP por stdio
   command_*     buscar y ejecutar docker (posix, win)
 src/ddbd/       agente
   apps          instalación incremental, inicio, logs
@@ -56,9 +58,10 @@ src/ddbd/       agente
   ui            interfaz de consola, con FTXUI
 container/      Dockerfile (completo), Dockerfile.slim, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
-tests/          e2e.sh, init.sh, launcher.py, hostile.cpp y fake_docker.cpp
+tests/          e2e.sh, init.sh, launcher.py, mcp.py, hostile.cpp y fake_docker.cpp
 .github/        pipelines y empaquetado de releases
-third_party/    mbedTLS, FTXUI, mdns y licencias de lo que enlaza Zig
+plugin/         plugin de Claude Code y paquetes .mcpb; el catálogo está en .claude-plugin/
+third_party/    mbedTLS, FTXUI, mdns, nlohmann/json y licencias de lo que enlaza Zig
 ```
 
 Convenciones:
@@ -136,6 +139,7 @@ El lanzador se prueba con un `docker` simulado (`fake-docker`, que se compila co
 
 ```bash
 tests/launcher.py build/dev/ddb-dev build/dev/fake-docker
+tests/mcp.py build/dev/ddb-dev build/dev/fake-docker      # el servidor MCP
 ```
 
 Para el binario de Windows, desde Linux con Wine:
@@ -176,11 +180,12 @@ git tag ddbd-release-1.0.5
 git push origin ddbd-release-1.0.5
 ```
 
-Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Con `ddb-dev` corre además `tests/init.sh` y, en cada sistema real, `tests/launcher.py`. Si algo falla, no se publica nada.
+Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Con `ddb-dev` corre además `tests/init.sh` y, en cada sistema real, `tests/launcher.py` y `tests/mcp.py`. Si algo falla, no se publica nada.
 
 - `ddb` se publica solo para Linux porque corre dentro del contenedor. Los destinos de cada uno están en `ddb.yml`, `ddbd.yml` y `ddb-dev.yml`.
 - `ddb-dev` usa por defecto la imagen `:latest`, que solo mueve un tag `ddb-release-*`: publicá primero ese si cambió algo de `container/`.
-- `ddb`, `ddbd` y `ddb-dev` llevan versiones separadas. `ddb-dev --version` muestra la del tag. El protocolo no tiene número de versión: si cambia, publicá los dos.
+- `ddb`, `ddbd` y `ddb-dev` llevan versiones separadas. `ddb-dev --version` muestra la del tag.
+- El release de `ddb-dev` lleva además dos `.mcpb`. El plugin de Claude Code baja el suyo de una versión fija: antes de subir un `ddb-dev-release-*`, poné esa versión en los tres lugares de `plugin/.claude-plugin/plugin.json`. Hasta que el release exista, el plugin no se puede instalar. El protocolo no tiene número de versión: si cambia, publicá los dos.
 - GitHub no dispara ningún pipeline si se suben más de tres tags en un mismo push.
 - Cada release lleva un `.zip` (Windows) o `.tar.gz` por destino, con sus licencias, y `SHA256SUMS`. Los binarios no están firmados.
 - La versión de Zig está en `build.yml`, `container/Dockerfile` y `native-common.sh`: cambiala en los tres. Las demás versiones de herramientas se repiten en `container/Dockerfile` y en `recipe_image`; `tests/init.sh` avisa si difieren.
@@ -211,8 +216,9 @@ Otras salvedades:
 - **Imagen liviana:** se probó en amd64, con C++ sumado encima.
 - **`ddb-dev init`:** en Linux x64 con Docker Desktop se construyeron las imágenes y se compiló un proyecto mínimo de cada lenguaje para Windows, y además C++ para macOS y Linux x64, Rust para Linux arm64 y .NET para Linux x64.
 - **Lanzador `ddb-dev`, en Linux x64** con Docker Desktop y Compose 5.8.1, en una carpeta con espacios, coma y acentos: `init` (con y sin menú), `build`, `ddb pair`, `run`, `debug` y `shell` con un proyecto de C++ y un agente en la misma máquina. Ctrl+C con terminal, sin terminal y durante la construcción de la imagen: no quedan contenedores.
-- **Lanzador en Windows:** solo con Wine 8 y un `docker` simulado, sin probar Ctrl+C. En Windows y macOS reales, con Docker Desktop, no se probó: los pasos están en [Probar](#probar). En WSL y Linux arm64, tampoco.
-- **Pipeline de `ddb-dev`:** todavía no corrió en GitHub Actions. Los workflows se revisaron con `actionlint` y el empaquetado se probó a mano.
+- **Lanzador en Windows:** solo con Wine 8 y un `docker` simulado, sin probar Ctrl+C. En Windows y macOS, con Docker Desktop, no se probó: los pasos están en [Probar](#probar). En WSL, tampoco.
+- **En GitHub Actions**, con `ddb-dev-release-0.0.1`, pasaron las pruebas del lanzador con un `docker` simulado en Windows, Linux (x64 y arm64) y macOS (x64 y arm64) reales.
+- **Servidor MCP:** en Linux x64, `inspect` y `build` con Docker real y un proyecto de C++, y el paquete `.mcpb` instalado como plugin en Claude Code 2.1.358, que lo muestra conectado. En Windows, solo con Wine y un `docker` simulado. Sin probar: el paquete de Claude Desktop, la descarga del plugin desde un release, macOS y Windows reales.
 - **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy y, en .NET, un cliente de prueba de `netcoredbg`, no desde VS Code.
 - **Interfaz del agente:** se probó en Linux x64, dentro de `screen`, con teclado y mouse. No tiene pruebas automáticas ni se probó en Windows o macOS.
 - **linux-arm64:** solo se comprobó, en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`.
@@ -289,6 +295,8 @@ El protocolo no tiene número de versión: si cambia, hay que actualizar la imag
 **Cómo ejecuta `docker`.** Con los argumentos separados, sin shell, y buscándolo solo en las carpetas absolutas del `PATH`. En Windows, solo `docker.exe`: un `.cmd` pasaría por `cmd.exe`, que interpreta los argumentos de otra forma. Con Ctrl+C, el lanzador espera a que Docker termine y después borra el contenedor, al que le puso nombre: sin terminal, `docker compose run` corta pero lo deja andando (visto con Compose 5.8.1).
 
 **Cuándo se reconstruye la imagen.** El lanzador guarda en `.ddb/image` el SHA-256 del `compose.yaml` con el que se construyó. Una fecha no alcanza: cambia al clonar o al cambiar de rama.
+
+**Servidor MCP sin SDK.** Atiende la revisión 2026-07-28, que no tiene estado, y las anteriores, que empiezan con `initialize`. Son pocos mensajes y así sigue siendo un solo ejecutable. `build` usa `docker run` con la imagen del proyecto y no `docker compose run`, porque Compose montaría `ddb-home`, y con eso un asistente podría usar la otra PC. Corre en otro hilo para poder cancelarlo: hay que borrar el contenedor, no solo cortar `docker`.
 
 **`ddb-home` es un volumen externo en el `compose.yaml` generado.** Lo comparten todos los proyectos, y así `docker compose down -v` no borra el emparejamiento.
 
@@ -370,7 +378,7 @@ En orden sugerido:
 
 1. Probar en un Windows real, primero con C++ o Node y después con .NET (WPF y WinForms).
 2. Definir si Ctrl+C en `ddb-dev debug` también debe cerrar la app remota. Hoy no la cierra.
-3. Publicar un `ddb-release-*`: en GHCR solo está `0.0.1-debug`, que es anterior a `ddb-dev init`, y `ddb-dev` usa `:latest`.
+3. Sumar al servidor MCP `propose` y `apply`, cuando exista `ddb.json`.
 4. Probar el agente en macOS.
 5. Probar Electron, y Rust, Python y .NET contra Windows.
 6. Probar `--break` desde VS Code.

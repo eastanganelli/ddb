@@ -37,7 +37,9 @@ add_executable(ddb src/ddb/main.cpp)
 add_executable(ddbd src/ddbd/main.cpp src/ddbd/apps.cpp src/ddbd/autostart.cpp src/ddbd/debug_output.cpp
   src/ddbd/process_posix.cpp src/ddbd/process_win.cpp src/ddbd/activity.cpp src/ddbd/pairing.cpp src/ddbd/ui.cpp)
 target_link_libraries(ddbd PRIVATE ftxui)
-add_executable(ddb-dev src/ddb-dev/main.cpp src/ddb-dev/command_posix.cpp src/ddb-dev/command_win.cpp)
+add_executable(ddb-dev src/ddb-dev/main.cpp src/ddb-dev/docker.cpp src/ddb-dev/mcp.cpp
+  src/ddb-dev/command_posix.cpp src/ddb-dev/command_win.cpp)
+target_include_directories(ddb-dev SYSTEM PRIVATE third_party/nlohmann)
 set(DDB_DEV_VERSION "" CACHE STRING "Version que muestra ddb-dev --version; la pone el pipeline de release")
 if(DDB_DEV_VERSION)
   target_compile_definitions(ddb-dev PRIVATE DDB_DEV_VERSION="${DDB_DEV_VERSION}")

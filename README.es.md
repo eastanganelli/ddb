@@ -34,6 +34,16 @@ Hay también una [imagen liviana](docs/USO.md#instalación), `ghcr.io/eastangane
 
 Con `ddb-dev` instalado en tu máquina (Windows, Linux o macOS) no hace falta abrir el contenedor: `ddb-dev init` escribe un `compose.yaml` mínimo para tu proyecto, y `ddb-dev run` o `debug` hacen el resto. Ver [la guía](docs/USO.md#generar-el-contenedor-del-proyecto).
 
+## Con Claude
+
+En Claude Code, para que mire y compile tu proyecto y vea los errores:
+
+```
+/plugin install ddb-dev --marketplace eastanganelli/ddb
+```
+
+Para Claude Desktop y otros clientes MCP, ver [la guía](docs/USO.md#usarlo-con-claude-mcp).
+
 ## Documentación
 
 - [Guía de uso](docs/USO.md): instalación, emparejamiento, debug, comandos y problemas frecuentes.
