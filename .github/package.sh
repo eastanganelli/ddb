@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arma los archivos de un release. Uso: package.sh <ddb|ddbd> <release|debug> <version> <entrada> <salida>
+# Arma los archivos de un release. Uso: package.sh <ddb|ddbd|ddb-dev> <release|debug> <version> <entrada> <salida>
 # En <entrada> hay una carpeta <binario>-<destino> por cada destino.
 set -euo pipefail
 bin=$1 kind=$2 version=$3
@@ -15,6 +15,13 @@ for dir in "$IN/$bin"-*/; do
   cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY.md" "$T/$name/"
   cp "$ROOT/third_party/mbedtls/LICENSE" "$T/$name/LICENSE-mbedtls"
   [[ $bin != ddbd ]] || cp "$ROOT/third_party/ftxui/LICENSE" "$T/$name/LICENSE-ftxui"
+  if [[ $bin == ddb-dev ]]; then  # y las bibliotecas de C y C++ que enlaza Zig en cada sistema
+    cp "$ROOT"/third_party/licenses/LICENSE-{zig,libcxx} "$T/$name/"
+    case $target in
+      windows-*) cp "$ROOT/third_party/licenses/LICENSE-mingw-w64" "$T/$name/" ;;
+      linux-*) cp "$ROOT/third_party/licenses/LICENSE-musl" "$T/$name/" ;;
+    esac
+  fi
   if [[ $ext ]]; then (cd "$T" && zip -qr "$OUT/$name.zip" "$name")
   else tar -C "$T" --owner=0 --group=0 -czf "$OUT/$name.tar.gz" "$name"; fi
 done

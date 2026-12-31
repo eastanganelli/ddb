@@ -15,6 +15,8 @@
 
 ## Arquitectura
 
+`ddb-dev` son dos programas con el mismo nombre. El que instala el desarrollador en su máquina (`src/ddb-dev`, C++) es solo un lanzador: prepara el contenedor del proyecto y repite el comando adentro. El del contenedor (`container/ddb-dev`, bash) hace el trabajo.
+
 ```
  Contenedor Linux                                    PC de prueba (Windows, macOS, Linux)
 ┌──────────────────────────────┐                    ┌──────────────────────────────┐
@@ -42,6 +44,8 @@ src/common/     compartido por ddb y ddbd
   trust         lista de equipos emparejados
   util          rutas UTF-8, archivos, SHA-256, validación
 src/ddb/        CLI
+src/ddb-dev/    lanzador para la máquina de desarrollo
+  command_*     buscar y ejecutar docker (posix, win)
 src/ddbd/       agente
   apps          instalación incremental, inicio, logs
   process_*     lanzar y matar árboles de procesos (posix, win)
@@ -52,9 +56,9 @@ src/ddbd/       agente
   ui            interfaz de consola, con FTXUI
 container/      Dockerfile (completo), Dockerfile.slim, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
-tests/          e2e.sh, init.sh y hostile.cpp
+tests/          e2e.sh, init.sh, launcher.py, hostile.cpp y fake_docker.cpp
 .github/        pipelines y empaquetado de releases
-third_party/    mbedTLS, FTXUI y mdns
+third_party/    mbedTLS, FTXUI, mdns y licencias de lo que enlaza Zig
 ```
 
 Convenciones:
@@ -122,27 +126,49 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 WINEPREFIX=/tmp/wine WINEDEB
 
 `LANG` en UTF-8 hace falta para nombres de archivo con acentos. Si el agente y la CLI corren en la misma máquina, los puertos local y remoto de un túnel tienen que ser distintos.
 
-`ddb-dev init` y el lanzador tienen su propia prueba, que no construye imágenes. Si está Docker Compose, valida además cada YAML generado:
+`ddb-dev init` tiene su propia prueba, que no construye imágenes. Si está Docker Compose, valida además cada YAML generado:
 
 ```bash
 tests/init.sh
 ```
 
-No hay pruebas automáticas de lo que compilan las recetas.
+El lanzador se prueba con un `docker` simulado (`fake-docker`, que se compila con `DDB_TESTS=ON`), que anota los argumentos que recibe. Necesita Python 3 y no necesita Docker:
+
+```bash
+tests/launcher.py build/dev/ddb-dev build/dev/fake-docker
+```
+
+Para el binario de Windows, desde Linux con Wine:
+
+```bash
+DDB_TESTS=ON BINS="ddb-dev fake-docker" ./build-all.sh windows-x64
+RUNNER=wine tests/launcher.py dist/windows-x64/ddb-dev.exe dist/windows-x64/fake-docker.exe
+```
+
+No hay pruebas automáticas de lo que compilan las recetas ni del lanzador con un Docker real. Eso se revisa a mano, en cada sistema:
+
+1. En una carpeta con espacios y acentos, con un proyecto de C++: `ddb-dev init`, elegir el destino con el menú y ver que aparece `compose.yaml`. Repetir con `--force` y cortar el menú con Ctrl+C.
+2. `ddb-dev build` dos veces: solo la primera construye la imagen. En Windows, desde PowerShell, cmd y Windows Terminal.
+3. `ddb-dev ddb pair <IP:PUERTO>`, `ddb-dev run -- "con espacios" ñandú` y `ddb-dev debug`: el log aparece en vivo y la app recibe los argumentos.
+4. Ctrl+C durante el log y durante la construcción de la imagen: vuelve el prompt y `docker ps` no muestra contenedores del proyecto.
+5. `ddb-dev shell`, y adentro `exit 7`: el código de salida es 7 (`$LASTEXITCODE`, `%ERRORLEVEL%` o `$?`).
+6. Con Docker Desktop cerrado, `ddb-dev run` avisa que no responde.
 
 ## Integración continua y releases
 
 Los pipelines corren solo al subir un tag, que dice qué compilar, cómo y con qué versión:
 
 ```
-<ddb|ddbd>-<release|debug>-<X.Y.Z>        por ejemplo: ddbd-release-1.0.5
+<ddb|ddbd|ddb-dev>-<release|debug>-<X.Y.Z>        por ejemplo: ddbd-release-1.0.5
 ```
 
 | Tag | Qué publica |
 |---|---|
 | `ddbd-release-1.0.5` | release con el agente para los cinco destinos |
 | `ddb-release-1.0.5` | release con la CLI para Linux x64 y arm64, e imagen `ghcr.io/eastanganelli/ddb:1.0.5` y `:latest` |
+| `ddb-dev-release-1.0.5` | release con el lanzador para los cinco destinos |
 | `ddbd-debug-1.0.5` | lo mismo que `ddbd-release`, sin optimizar y con símbolos; el release queda como preliminar |
+| `ddb-dev-debug-1.0.5` | ídem para el lanzador |
 | `ddb-debug-1.0.5` | ídem para la CLI; la imagen es `:1.0.5-debug` y no mueve `:latest` |
 
 ```bash
@@ -150,10 +176,11 @@ git tag ddbd-release-1.0.5
 git push origin ddbd-release-1.0.5
 ```
 
-Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Si algo falla, no se publica nada.
+Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Con `ddb-dev` corre además `tests/init.sh` y, en cada sistema real, `tests/launcher.py`. Si algo falla, no se publica nada.
 
-- `ddb` se publica solo para Linux porque corre dentro del contenedor. Los destinos de cada uno están en `ddb.yml` y `ddbd.yml`.
-- `ddb` y `ddbd` llevan versiones separadas. El protocolo no tiene número de versión: si cambia, publicá los dos.
+- `ddb` se publica solo para Linux porque corre dentro del contenedor. Los destinos de cada uno están en `ddb.yml`, `ddbd.yml` y `ddb-dev.yml`.
+- `ddb-dev` usa por defecto la imagen `:latest`, que solo mueve un tag `ddb-release-*`: publicá primero ese si cambió algo de `container/`.
+- `ddb`, `ddbd` y `ddb-dev` llevan versiones separadas. `ddb-dev --version` muestra la del tag. El protocolo no tiene número de versión: si cambia, publicá los dos.
 - GitHub no dispara ningún pipeline si se suben más de tres tags en un mismo push.
 - Cada release lleva un `.zip` (Windows) o `.tar.gz` por destino, con sus licencias, y `SHA256SUMS`. Los binarios no están firmados.
 - La versión de Zig está en `build.yml`, `container/Dockerfile` y `native-common.sh`: cambiala en los tres. Las demás versiones de herramientas se repiten en `container/Dockerfile` y en `recipe_image`; `tests/init.sh` avisa si difieren.
@@ -182,7 +209,10 @@ Otras salvedades:
 - **En Windows y macOS reales** solo se comprobó, también en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`. Firewall, SmartScreen, Defender y ventanas gráficas están sin verificar.
 - **Dockerfile:** se construyó en x64 con las imágenes oficiales. En arm64 no se probó.
 - **Imagen liviana:** se probó en amd64, con C++ sumado encima.
-- **`ddb-dev init`:** en Linux x64 con Docker Desktop se construyeron las imágenes y se compiló un proyecto mínimo de cada lenguaje para Windows, y además C++ para macOS y Linux x64, Rust para Linux arm64 y .NET para Linux x64. En macOS el lanzador no se probó, solo con bash 3.2; en WSL, tampoco.
+- **`ddb-dev init`:** en Linux x64 con Docker Desktop se construyeron las imágenes y se compiló un proyecto mínimo de cada lenguaje para Windows, y además C++ para macOS y Linux x64, Rust para Linux arm64 y .NET para Linux x64.
+- **Lanzador `ddb-dev`, en Linux x64** con Docker Desktop y Compose 5.8.1, en una carpeta con espacios, coma y acentos: `init` (con y sin menú), `build`, `ddb pair`, `run`, `debug` y `shell` con un proyecto de C++ y un agente en la misma máquina. Ctrl+C con terminal, sin terminal y durante la construcción de la imagen: no quedan contenedores.
+- **Lanzador en Windows:** solo con Wine 8 y un `docker` simulado, sin probar Ctrl+C. En Windows y macOS reales, con Docker Desktop, no se probó: los pasos están en [Probar](#probar). En WSL y Linux arm64, tampoco.
+- **Pipeline de `ddb-dev`:** todavía no corrió en GitHub Actions. Los workflows se revisaron con `actionlint` y el empaquetado se probó a mano.
 - **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy y, en .NET, un cliente de prueba de `netcoredbg`, no desde VS Code.
 - **Interfaz del agente:** se probó en Linux x64, dentro de `screen`, con teclado y mouse. No tiene pruebas automáticas ni se probó en Windows o macOS.
 - **linux-arm64:** solo se comprobó, en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`.
@@ -254,7 +284,11 @@ El protocolo no tiene número de versión: si cambia, hay que actualizar la imag
 
 **xtool, descartado para macOS.** [xtool](https://github.com/xtool-org/xtool) genera apps de iOS, no de macOS. Podría servir si algún día se agrega iOS como destino.
 
-**`ddb-dev` corre también fuera del contenedor.** Es el mismo archivo: si no encuentra las recetas, asume que está en la máquina y repite el comando adentro con Docker. Esa parte (`on_host`) tiene que andar con bash 3.2, el de macOS.
+**El lanzador no sabe de lenguajes ni de opciones.** Pasa los argumentos tal cual, y así una receta u opción nueva no obliga a publicarlo de nuevo. Solo mira `--image`, para bajarla, y `--help`. El texto de ayuda sí está repetido, porque tiene que verse sin Docker: `tests/launcher.py` avisa si le falta una opción.
+
+**Cómo ejecuta `docker`.** Con los argumentos separados, sin shell, y buscándolo solo en las carpetas absolutas del `PATH`. En Windows, solo `docker.exe`: un `.cmd` pasaría por `cmd.exe`, que interpreta los argumentos de otra forma. Con Ctrl+C, el lanzador espera a que Docker termine y después borra el contenedor, al que le puso nombre: sin terminal, `docker compose run` corta pero lo deja andando (visto con Compose 5.8.1).
+
+**Cuándo se reconstruye la imagen.** El lanzador guarda en `.ddb/image` el SHA-256 del `compose.yaml` con el que se construyó. Una fecha no alcanza: cambia al clonar o al cambiar de rama.
 
 **`ddb-home` es un volumen externo en el `compose.yaml` generado.** Lo comparten todos los proyectos, y así `docker compose down -v` no borra el emparejamiento.
 
@@ -327,6 +361,7 @@ Falta sumar Go a la imagen: este ejemplo no se probó.
 - Solo IPv4.
 - En C++ para Windows, una DLL propia puede necesitar `libstdc++-6.dll` y `libgcc_s_seh-1.dll`, que la receta no copia.
 - `netcoredbg` se descarga sin verificar un hash.
+- Con Docker Desktop en Linux, `ninja` a veces avisa `premature end of file` en la carpeta compartida y recompila todo, también sin `ddb-dev`. Una vez `ninja` se cayó; en una carpeta nueva no volvió a pasar.
 - El contenedor corre como root: en un host Linux, `.ddb/` queda a nombre de root.
 
 ## Pendientes
@@ -335,7 +370,7 @@ En orden sugerido:
 
 1. Probar en un Windows real, primero con C++ o Node y después con .NET (WPF y WinForms).
 2. Definir si Ctrl+C en `ddb-dev debug` también debe cerrar la app remota. Hoy no la cierra.
-3. Probar con un tag `ddb-*` la publicación de la imagen en GHCR. El release ya se probó con `ddbd-debug-0.0.1`.
+3. Publicar un `ddb-release-*`: en GHCR solo está `0.0.1-debug`, que es anterior a `ddb-dev init`, y `ddb-dev` usa `:latest`.
 4. Probar el agente en macOS.
 5. Probar Electron, y Rust, Python y .NET contra Windows.
 6. Probar `--break` desde VS Code.

@@ -27,6 +27,11 @@ const char* os_name();
 const char* arch_name();
 bool is_elevated();                          // root / administrador elevado
 
+#ifdef _WIN32
+std::string win_error(unsigned long code);
+std::wstring command_line(const fs::path& exe, const std::vector<std::string>& args);  // para CreateProcessW
+#endif
+
 std::string read_file(const fs::path& p);    // "" si no existe
 void write_file(const fs::path& p, const std::string& data, bool secret = false);  // atomico
 

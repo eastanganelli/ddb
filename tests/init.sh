@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Prueba ddb-dev init y el lanzador, sin construir imagenes. Uso: tests/init.sh
+# Prueba ddb-dev init, sin construir imagenes. El lanzador tiene su prueba en launcher.py. Uso: tests/init.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); FAILS=0
 trap 'rm -rf "$T"' EXIT
 dev()  { DDB_RECIPES=$ROOT/container/recipes bash "$ROOT/container/ddb-dev" "$@" </dev/null; }
-host() { (cd "$P" && env -u DDB_RECIPES PATH="$T/bin:$PATH" bash "$ROOT/container/ddb-dev" "$@" </dev/null); }
 ok()   { if eval "$2"; then echo "  ok    $1"; else echo "  FALLA $1"; FAILS=$((FAILS+1)); fi; }
 has()  { grep -qF -- "$1" "$T/out"; }
-P=$T/mi-app; mkdir -p "$P" "$T/bin"
+P=$T/mi-app; mkdir -p "$P"
 
 echo "Generar"
 touch "$P/CMakeLists.txt"
@@ -49,19 +48,5 @@ for l in cpp rust dotnet python node electron; do for t in windows-x64 linux-x64
 done; done
 v=$(dev init "$P" --lang dotnet --target linux-x64 --break --stdout | grep -oE 'download/[^/]+' | cut -d/ -f2)
 ok "netcoredbg: $v" 'grep -qF "NETCOREDBG=$v" $ROOT/container/Dockerfile'
-
-echo "Lanzar desde la maquina"
-printf '#!/bin/sh\nprintf "[%%s]" "$@"; echo\n' >"$T/bin/docker"; chmod +x "$T/bin/docker"
-host debug >"$T/out" 2>&1; ok "sin compose.yaml sugiere init" '[ $? -ne 0 ] && has "ddb-dev init"'
-host init --target linux-x64 --image otra:1 >"$T/out" 2>&1
-ok "init monta el proyecto y usa --image" 'has "[$P:/work/mi-app]" && has "[otra:1][ddb-dev][init]"'
-touch "$P/compose.yaml"
-host debug --break -- "con espacios" >"$T/out" 2>&1; ok "debug pasa los argumentos" 'has "[run][--rm][dev][ddb-dev][debug][--break][--][con espacios]"'
-ok "construye la imagen la primera vez" 'has "[build][dev]"'
-touch -d '1 minute ago' "$P/compose.yaml"; host debug >"$T/out" 2>&1; ok "no la reconstruye si nada cambio" '! has "[build]" && has "[run]"'
-touch -d '1 minute' "$P/compose.yaml"; host debug >"$T/out" 2>&1; ok "la reconstruye si cambio compose.yaml" 'has "[build][dev]"'
-host ddb devices >"$T/out" 2>&1; ok "ddb" 'has "[dev][ddb][devices]"'
-host shell >"$T/out" 2>&1; ok "shell" 'has "[dev][bash]"'
-host otra >"$T/out" 2>&1; ok "rechaza un comando desconocido" '[ $? = 2 ]'
 
 ((FAILS == 0)) && echo "Todo bien" || { echo "$FAILS fallas"; exit 1; }

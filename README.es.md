@@ -6,7 +6,7 @@ Como `adb` por Wi-Fi, pero para apps de escritorio en Windows, macOS y Linux: co
 
 | Pieza | Dónde corre | Qué hace |
 |---|---|---|
-| `ddb-dev` | contenedor | Detecta el lenguaje, compila para el sistema de la otra PC y la ejecuta o debuggea |
+| `ddb-dev` | tu máquina y contenedor | En tu máquina, un ejecutable que levanta el contenedor del proyecto y repite ahí el comando. Adentro, detecta el lenguaje, compila para el sistema de la otra PC y ejecuta o debuggea la app |
 | `ddb` | contenedor | Empareja equipos, copia solo lo que cambió, inicia, detiene y muestra logs |
 | `ddbd` | PC de prueba | Agente. No sabe de lenguajes: recibe archivos, lanza un ejecutable y devuelve su salida |
 
@@ -32,7 +32,7 @@ ddb-dev debug                    # compila, instala, inicia y muestra los logs e
 
 Hay también una [imagen liviana](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, sin compiladores, para sumarle solo lo que use tu proyecto.
 
-`ddb-dev init` escribe un `compose.yaml` mínimo para tu proyecto y `ddb-dev` después levanta el contenedor por vos: ver [la guía](docs/USO.md#generar-el-contenedor-del-proyecto).
+Con `ddb-dev` instalado en tu máquina (Windows, Linux o macOS) no hace falta abrir el contenedor: `ddb-dev init` escribe un `compose.yaml` mínimo para tu proyecto, y `ddb-dev run` o `debug` hacen el resto. Ver [la guía](docs/USO.md#generar-el-contenedor-del-proyecto).
 
 ## Documentación
 

@@ -158,6 +158,46 @@ bool is_elevated() {
 #endif
 }
 
+#ifdef _WIN32
+std::string win_error(unsigned long code) {
+    wchar_t* w = nullptr;
+    DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                             nullptr, code, 0, (LPWSTR)&w, 0, nullptr);
+    std::string s = n ? to_utf8(fs::path(std::wstring(w, n))) : "";
+    LocalFree(w);
+    return printable(s, 300) + " [" + std::to_string(code) + "]";
+}
+
+// Reglas de comillas de CommandLineToArgvW.
+static void append_arg(std::wstring& cmd, const std::wstring& a) {
+    if (!cmd.empty()) cmd += L' ';
+    if (!a.empty() && a.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+        cmd += a;
+        return;
+    }
+    cmd += L'"';
+    size_t slashes = 0;
+    for (wchar_t c : a) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        cmd.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        slashes = 0;
+        cmd += c;
+    }
+    cmd.append(slashes * 2, L'\\');
+    cmd += L'"';
+}
+
+std::wstring command_line(const fs::path& exe, const std::vector<std::string>& args) {
+    std::wstring cmd;
+    append_arg(cmd, exe.wstring());
+    for (auto& a : args) append_arg(cmd, widen(a));
+    return cmd;
+}
+#endif
+
 std::string read_file(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return "";

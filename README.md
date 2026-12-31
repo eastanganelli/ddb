@@ -6,7 +6,7 @@ Like `adb` over Wi-Fi, but for desktop apps on Windows, macOS and Linux: you bui
 
 | Piece | Runs on | What it does |
 |---|---|---|
-| `ddb-dev` | container | Detects the language, builds for the other PC's system, and runs or debugs the app there |
+| `ddb-dev` | your machine and container | On your machine, a single executable that starts the project's container and repeats the command there. Inside, it detects the language, builds for the other PC's system, and runs or debugs the app there |
 | `ddb` | container | Pairs devices, copies only what changed, starts and stops apps, and shows logs |
 | `ddbd` | test PC | Agent. Knows nothing about languages: it receives files, launches an executable and returns its output |
 
@@ -32,7 +32,7 @@ ddb-dev debug                    # builds, installs, starts and streams the logs
 
 There is also a [slim image](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, with no compilers, so you can add only what your project uses.
 
-`ddb-dev init` writes a minimal `compose.yaml` for your project and `ddb-dev` then starts the container for you: see [the guide](docs/USO.md#generar-el-contenedor-del-proyecto).
+With `ddb-dev` installed on your machine (Windows, Linux or macOS) you never need to open the container: `ddb-dev init` writes a minimal `compose.yaml` for your project, and `ddb-dev run` or `debug` do the rest. See [the guide](docs/USO.md#generar-el-contenedor-del-proyecto).
 
 ## Documentation
 

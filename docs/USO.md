@@ -13,7 +13,7 @@
 
 ## Requisitos
 
-- **Computadora de desarrollo:** Docker, en cualquier sistema.
+- **Computadora de desarrollo:** Docker con Compose 2.17 o posterior, en cualquier sistema.
 - **PC de prueba:** Windows x64, Linux (x64 o arm64) o macOS 13 o posterior. No necesita .NET, Python ni Node: viajan con la app.
 - Las dos en la misma red privada, o conectadas por una VPN como Tailscale. Pueden ser la misma máquina.
 
@@ -82,13 +82,14 @@ docker run -it --rm -v ddb-home:/ddb-home -v "$PWD/mi-app:/work/mi-app" -w /work
 
 `ddb-dev init` detecta el lenguaje y crea un `compose.yaml` con la imagen liviana más lo necesario para compilarlo. Después, `ddb-dev` levanta el contenedor por vos: no hace falta abrir una consola adentro.
 
-Necesita Docker Compose 2.17 o posterior. Instalá `ddb-dev` en tu máquina (Linux, macOS o WSL) una sola vez:
+`ddb-dev` es un solo ejecutable, sin instalador, para Windows, Linux y macOS. Bajá el de tu sistema desde [Releases](https://github.com/eastanganelli/ddb/releases) (los que empiezan con `ddb-dev`), o compilalo con los [agentes](#instalación), y dejalo en una carpeta del `PATH`:
 
-```bash
-mkdir -p ~/.local/bin
-docker run --rm ghcr.io/eastanganelli/ddb cat /usr/local/bin/ddb-dev > ~/.local/bin/ddb-dev
-chmod +x ~/.local/bin/ddb-dev      # ~/.local/bin tiene que estar en el PATH
-```
+| Sistema | Dónde |
+|---|---|
+| Linux y macOS | `~/.local/bin/ddb-dev` |
+| Windows | por ejemplo `%LOCALAPPDATA%\Programs\ddb-dev\ddb-dev.exe`; sumá esa carpeta al `PATH` de tu usuario |
+
+El binario no está firmado. En macOS, si lo bajaste con el navegador: `xattr -d com.apple.quarantine ~/.local/bin/ddb-dev`. En Windows, SmartScreen puede avisar la primera vez. Si tenías el script `ddb-dev` de una versión anterior, reemplazalo: ya no funciona fuera del contenedor.
 
 En la carpeta del proyecto:
 
@@ -100,11 +101,13 @@ ddb-dev shell                             # una terminal adentro, si la necesit�
 ```
 
 - Cada comando corre en un contenedor nuevo, que se borra al terminar. El emparejamiento y los paquetes descargados quedan en volúmenes.
-- Si editás `compose.yaml`, la imagen se reconstruye en el siguiente comando.
+- Si cambia el contenido de `compose.yaml`, la imagen se reconstruye en el siguiente comando.
+- Los argumentos llegan intactos a la app, también con espacios, acentos y `--`. En PowerShell 5, las comillas dobles dentro de un argumento las altera el propio PowerShell.
+- `ddb-dev` devuelve el código de salida del comando que ejecutó.
 - Para usar breakpoints, creá el archivo con `ddb-dev init --break`: suma el debugger.
 - La imagen queda preparada para un solo destino. Para otro: `ddb-dev init --target linux-x64 --force`.
 - `init` no detecta bibliotecas del sistema: si tu proyecto usa, por ejemplo, OpenCV, agregala a mano en `compose.yaml`.
-- En Windows sin WSL, usá Docker Compose directamente: `docker volume create ddb-home` una vez, y `docker compose run --rm dev ddb-dev debug`.
+- Sin `ddb-dev` instalado, usá Docker Compose directamente: `docker volume create ddb-home` una vez, y `docker compose run --rm dev ddb-dev debug`.
 
 | Opción de `init` | Para qué |
 |---|---|
@@ -324,6 +327,10 @@ Una computadora autorizada puede ejecutar cualquier cosa con tu usuario en la PC
 
 | Qué ves | Qué pasa |
 |---|---|
+| `falta docker` | `docker` no está en el `PATH`. `ddb-dev` no lo busca en la carpeta actual |
+| `docker esta instalado pero no responde` | Docker Desktop o el servicio no están iniciados, o tu usuario no tiene permiso |
+| `Docker Compose X es viejo` | Actualizá a la 2.17 o posterior |
+| `no se pudo bajar la imagen` | No existe, es privada o no hay red. Con `init --image` podés usar otra |
 | El Firewall de Windows pregunta por `ddbd` | Permitilo solo en redes privadas |
 | SmartScreen o el antivirus avisan por `ddbd.exe` | El binario no está firmado y su función se parece a la de un control remoto. Si no confiás en el que tenés, compilalo vos |
 | `no responde IP:PUERTO` | `ddbd` no está corriendo, el Firewall lo bloquea o cambió la IP |

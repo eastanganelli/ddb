@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ddb-dev: compila un proyecto para el equipo emparejado, lo ejecuta o lo debuggea ahi.
-# Fuera del contenedor (Linux y macOS) lanza ese mismo comando adentro, con el compose.yaml del proyecto.
+# Corre en el contenedor. En la maquina de desarrollo lo lanza el binario ddb-dev (src/ddb-dev).
 # Lo especifico de cada lenguaje vive en recipes/<lenguaje>.sh; ddb y ddbd solo mueven y lanzan archivos.
 set -euo pipefail
 RECIPES=${DDB_RECIPES:-/opt/ddb/recipes}
@@ -28,51 +28,17 @@ Solo con init (--break suma el debugger a la imagen):
   --image I      imagen liviana de base (por defecto, ghcr.io/eastanganelli/ddb:latest)
   --force        reemplaza el compose.yaml que haya
   --stdout       lo muestra en vez de guardarlo
-
-Solo desde tu maquina, en la carpeta del proyecto:
-  ddb-dev shell          abre una terminal en el contenedor
-  ddb-dev ddb <...>      ejecuta ddb en el contenedor; por ejemplo: ddb-dev ddb pair 192.168.1.50:51234
 U
 }
 die() { echo "error: $*" >&2; exit 1; }
 need() {  # la imagen liviana no trae toolchains
   local t; for t; do command -v "$t" >/dev/null || die "$LANG_: falta $t en este contenedor (ver \"Imagen liviana\" en docs/USO.md)"; done
 }
+# El lanzador hace lo mismo en src/ddb-dev/main.cpp.
 app_id() { basename "$1" | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//; s/\.*$//'; }
 unsupported() { die "$LANG_: $1 no esta soportado para $TARGET"; }
 
-# En la maquina no estan las recetas. macOS trae bash 3.2: hasta el final de on_host, nada mas nuevo que eso.
-on_host() {
-  local mode=${1:-} image=ghcr.io/eastanganelli/ddb:latest name prev= a tty=()
-  case $mode in
-    run|debug|build|init|shell|ddb) ;;
-    -h|--help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
-  esac
-  command -v docker >/dev/null || die "falta docker"
-  if [[ $mode == init ]]; then
-    for a in "$@"; do [[ $prev != --image ]] || image=$a; prev=$a; done
-    name=$(app_id "$PWD"); [[ -n $name ]] || die "el nombre de la carpeta no sirve como nombre de app: renombrala"
-    [[ ! -t 0 || ! -t 1 ]] || tty=(-t)
-    exec docker run --rm -i ${tty[@]+"${tty[@]}"} -v "$PWD:/work/$name" -w "/work/$name" "$image" ddb-dev "$@"
-  fi
-  [[ -f compose.yaml ]] || die "no hay compose.yaml en esta carpeta: crealo con ddb-dev init"
-  case $mode in
-    shell) set -- bash ;;
-    ddb) ;;
-    *) set -- ddb-dev "$@" ;;
-  esac
-  docker volume create ddb-home >/dev/null
-  # "compose run" no reconstruye la imagen si cambio el compose.yaml. Construir siempre exigiria tener red.
-  if [[ ! .ddb/image -nt compose.yaml ]]; then
-    mkdir -p .ddb; echo '*' 2>/dev/null >.ddb/.gitignore || true
-    touch .ddb/image.new 2>/dev/null || true   # antes de construir, por si se edita mientras tanto
-    docker compose -f compose.yaml build dev
-    mv -f .ddb/image.new .ddb/image 2>/dev/null || true
-  fi
-  exec docker compose -f compose.yaml run --rm dev "$@"
-}
-[[ -n ${DDB_RECIPES:-} || -d $RECIPES ]] || on_host "$@"
+[[ -d $RECIPES ]] || die "este script corre en el contenedor: en tu maquina usa el binario ddb-dev (ver docs/USO.md)"
 
 MODE=${1:-}; shift || true
 case $MODE in run|debug|build|init) ;; -h|--help) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac

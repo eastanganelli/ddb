@@ -1,11 +1,11 @@
-# Compila ddb o ddbd para los destinos indicados, lo prueba y publica un release con los binarios.
-# No corre solo: lo llaman ddb.yml y ddbd.yml cuando se sube un tag <binario>-<release|debug>-<X.Y.Z>.
+# Compila ddb, ddbd o ddb-dev para los destinos indicados, lo prueba y publica un release con los binarios.
+# No corre solo: lo llaman ddb.yml, ddbd.yml y ddb-dev.yml cuando se sube un tag <binario>-<release|debug>-<X.Y.Z>.
 name: build
 on:
   workflow_call:
     inputs:
       bin:
-        description: ddb o ddbd
+        description: ddb, ddbd o ddb-dev
         required: true
         type: string
       targets:
@@ -70,22 +70,38 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/zig"
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
       - name: Compilar
+        env:
+          DDB_DEV_VERSION: ${{ needs.tag.outputs.version }}
         run: BINS=$BIN bash build-all.sh "$TARGET"
       # Las pruebas usan los dos binarios; al artifact va solo el que pide el tag.
       - name: Pruebas de punta a punta
         if: matrix.target == 'linux-x64'
         run: |
-          OUT=dist-e2e bash build-all.sh "$TARGET"
+          BINS="ddb ddbd" OUT=dist-e2e bash build-all.sh "$TARGET"
           tests/e2e.sh "dist-e2e/$TARGET"
+      - name: Pruebas de ddb-dev init
+        if: inputs.bin == 'ddb-dev' && matrix.target == 'linux-x64'
+        run: tests/init.sh
+      # Va en otro artifact, para que no termine en el release.
+      - name: Compilar el docker simulado
+        if: inputs.bin == 'ddb-dev'
+        run: |
+          DDB_TESTS=ON BINS=fake-docker OUT=fake bash build-all.sh "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.bin }}-${{ matrix.target }}
           path: dist/${{ matrix.target }}/
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.bin == 'ddb-dev'
+        with:
+          name: fake-docker-${{ matrix.target }}
+          path: fake/${{ matrix.target }}/
+          if-no-files-found: error
 
   smoke:
     name: arrancar en ${{ matrix.target }}
-    needs: compile
+    needs: [tag, compile]
     runs-on: >-
       ${{ fromJSON('{
         "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm",
@@ -108,6 +124,30 @@ jobs:
         run: |
           chmod +x bin/*
           "./bin/$BIN" --help
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.bin == 'ddb-dev'
+        with:
+          persist-credentials: false
+          path: repo
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.bin == 'ddb-dev'
+        with:
+          name: fake-docker-${{ matrix.target }}
+          path: fake
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: inputs.bin == 'ddb-dev'
+        with:
+          python-version: "3.13"
+      - name: Pruebas del lanzador
+        if: inputs.bin == 'ddb-dev'
+        shell: bash
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          EXT: ${{ matrix.target == 'windows-x64' && '.exe' || '' }}
+          PYTHONUTF8: "1"
+        run: |
+          chmod +x fake/*
+          python repo/tests/launcher.py "bin/ddb-dev$EXT" "fake/fake-docker$EXT"
 
   release:
     name: publicar el release

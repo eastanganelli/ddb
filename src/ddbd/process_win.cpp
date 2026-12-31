@@ -45,37 +45,6 @@ private:
     DWORD pid_;
 };
 
-std::string win_error(DWORD e) {
-    wchar_t* w = nullptr;
-    DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                             nullptr, e, 0, (LPWSTR)&w, 0, nullptr);
-    std::string s = n ? to_utf8(fs::path(std::wstring(w, n))) : "";
-    LocalFree(w);
-    return printable(s, 300) + " [" + std::to_string(e) + "]";
-}
-
-// Reglas de comillas de CommandLineToArgvW.
-void append_arg(std::wstring& cmd, const std::wstring& a) {
-    if (!cmd.empty()) cmd += L' ';
-    if (!a.empty() && a.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
-        cmd += a;
-        return;
-    }
-    cmd += L'"';
-    size_t slashes = 0;
-    for (wchar_t c : a) {
-        if (c == L'\\') {
-            ++slashes;
-            continue;
-        }
-        cmd.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
-        slashes = 0;
-        cmd += c;
-    }
-    cmd.append(slashes * 2, L'\\');
-    cmd += L'"';
-}
-
 // Bloque de entorno UTF-16 ordenado, con las claves sin distinguir mayusculas.
 std::wstring environment(const std::vector<std::string>& extra) {
     auto less = [](const std::wstring& a, const std::wstring& b) { return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_LESS_THAN; };
@@ -152,9 +121,7 @@ std::unique_ptr<Process> Process::start(const Spec& spec) {
     si.StartupInfo.hStdError = log;
     si.lpAttributeList = al;
 
-    std::wstring cmd;
-    append_arg(cmd, exe.wstring());
-    for (auto& a : spec.args) append_arg(cmd, to_path(a).wstring());
+    std::wstring cmd = command_line(exe, spec.args);
 
     // Job con KILL_ON_JOB_CLOSE: si el agente muere, no quedan apps huerfanas.
     HANDLE job = CreateJobObjectW(nullptr, nullptr);

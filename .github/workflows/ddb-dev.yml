@@ -1,0 +1,19 @@
+# Lanzador, corre en la maquina de desarrollo. Tags: ddb-dev-release-1.0.5, ddb-dev-debug-1.0.5.
+name: ddb-dev
+on:
+  push:
+    tags:
+      - "ddb-dev-release-[0-9]+.[0-9]+.[0-9]+"
+      - "ddb-dev-debug-[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: write # crear el release
+    uses: ./.github/workflows/build.yml
+    with:
+      bin: ddb-dev
+      targets: '["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]'
