@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Compila ddb y ddbd para los tres sistemas en dist/. Requiere cmake, ninja y zig (o usa container/Dockerfile).
+# Uno solo: BINS=ddbd ./build-all.sh windows-x64
 set -euo pipefail
 cd "$(dirname "$0")"
-OUT=${OUT:-dist}; WORK=${WORK:-build}
+OUT=${OUT:-dist}; WORK=${WORK:-build}; read -ra BINS <<<"${BINS:-ddb ddbd}"
 declare -A TARGETS=(
   [windows-x64]=x86_64-windows-gnu
   [linux-x64]=x86_64-linux-musl
@@ -13,8 +14,8 @@ declare -A TARGETS=(
 for name in ${*:-"${!TARGETS[@]}"}; do
   cmake -S . -B "$WORK/$name" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS=-s \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/zig.cmake" -DZIG_TARGET="${TARGETS[$name]}" >/dev/null
-  cmake --build "$WORK/$name" --target ddb ddbd
+  cmake --build "$WORK/$name" --target "${BINS[@]}"
   mkdir -p "$OUT/$name"
   ext=; [[ $name == windows-* ]] && ext=.exe
-  cp "$WORK/$name/ddb$ext" "$WORK/$name/ddbd$ext" "$OUT/$name/"
+  for bin in "${BINS[@]}"; do cp "$WORK/$name/$bin$ext" "$OUT/$name/"; done
 done

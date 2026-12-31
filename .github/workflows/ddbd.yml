@@ -1,0 +1,30 @@
+# Agente: corre en la PC de prueba.
+name: ddbd
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - src/common/**
+      - src/ddbd/**
+      - third_party/**
+      - cmake/**
+      - CMakeLists.txt
+      - build-all.sh
+      - .github/workflows/build.yml
+      - .github/workflows/ddbd.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ddbd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      bin: ddbd

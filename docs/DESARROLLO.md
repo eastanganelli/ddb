@@ -4,6 +4,7 @@
 - [Estructura del repositorio](#estructura-del-repositorio)
 - [Compilar](#compilar)
 - [Probar](#probar)
+- [Integración continua y releases](#integración-continua-y-releases)
 - [Qué está probado](#qué-está-probado)
 - [Protocolo](#protocolo)
 - [Decisiones de diseño](#decisiones-de-diseño)
@@ -49,6 +50,7 @@ src/ddbd/       agente
 container/      Dockerfile, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
 tests/          e2e.sh y hostile.cpp
+.github/        pipelines y empaquetado de releases
 third_party/    mbedTLS y mdns
 ```
 
@@ -73,6 +75,7 @@ o sin Docker, con CMake 3.20 o posterior, Ninja y [Zig](https://ziglang.org) 0.1
 ```bash
 ./build-all.sh                 # todos, en dist/
 ./build-all.sh windows-x64     # uno solo
+BINS=ddbd ./build-all.sh       # solo el agente
 ```
 
 **Para desarrollar**, en Linux con GCC o Clang:
@@ -115,7 +118,24 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 WINEPREFIX=/tmp/wine WINEDEB
 
 `LANG` en UTF-8 hace falta para nombres de archivo con acentos. Si el agente y la CLI corren en la misma máquina, los puertos local y remoto de un túnel tienen que ser distintos.
 
-No hay pruebas automáticas de las recetas ni integración continua.
+No hay pruebas automáticas de las recetas.
+
+## Integración continua y releases
+
+| Workflow | Cuándo corre | Qué hace |
+|---|---|---|
+| `ddbd.yml`, `ddb.yml` | push a `main` y pull requests que toquen su código | compila ese binario para los cinco destinos y lo ejecuta con `--help` en cada sistema real |
+| `release.yml` | tag `vX.Y.Z` | compila los dos, corre `tests/e2e.sh` con el binario de release y publica un release |
+| `build.yml` | lo llaman los otros | la compilación en sí |
+
+Para publicar una versión:
+
+1. Actualizá `project(ddb VERSION ...)` en `CMakeLists.txt`. Si no coincide con el tag, el pipeline falla antes de compilar.
+2. Subí el commit y después el tag: `git tag v0.1.0` y `git push origin v0.1.0`.
+
+El release lleva un `.zip` (Windows) o `.tar.gz` por binario y destino, con sus licencias, y `SHA256SUMS`. Las versiones `0.x` salen marcadas como preliminares. Los binarios no están firmados.
+
+La versión de Zig está en `build.yml` y en `container/Dockerfile`: cambiala en los dos.
 
 ## Qué está probado
 

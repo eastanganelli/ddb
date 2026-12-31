@@ -1,0 +1,75 @@
+# Compila un binario (ddb o ddbd) para los cinco destinos y comprueba que arranque en cada sistema real.
+# No corre solo: lo llaman ddb.yml, ddbd.yml y release.yml.
+name: build
+on:
+  workflow_call:
+    inputs:
+      bin:
+        description: ddb o ddbd
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: compilar ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows-x64, linux-x64, linux-arm64, macos-arm64, macos-x64]
+    env:
+      BINS: ${{ inputs.bin }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # La version de Zig tiene que ser la misma que en container/Dockerfile.
+      - name: Instalar Zig y Ninja
+        run: |
+          pip install --no-cache-dir ziglang==0.17.1 ninja==1.13.0
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' >"$RUNNER_TEMP/bin/zig"
+          chmod +x "$RUNNER_TEMP/bin/zig"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: Compilar
+        run: bash build-all.sh "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.bin }}-${{ matrix.target }}
+          path: dist/${{ matrix.target }}/
+          if-no-files-found: error
+
+  smoke:
+    name: arrancar en ${{ matrix.target }}
+    needs: compile
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows-x64, runner: windows-2025 }
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-15 }
+          - { target: macos-x64, runner: macos-15-intel }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.bin }}-${{ matrix.target }}
+          path: bin
+      - name: Ejecutar --help
+        shell: bash
+        env:
+          BIN: ${{ inputs.bin }}
+        run: |
+          chmod +x bin/*
+          "./bin/$BIN" --help
