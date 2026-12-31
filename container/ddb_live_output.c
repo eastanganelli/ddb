@@ -2,9 +2,5 @@
    tarde y, si la app se cae, se perderian los ultimos, que son los que importan. */
 #include <stdio.h>
 __attribute__((constructor)) static void ddb_live_output(void) {
-#ifdef _WIN32
-    setvbuf(stdout, NULL, _IONBF, 0); /* Windows no tiene buffer por linea */
-#else
-    setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
-#endif
+    setvbuf(stdout, NULL, _IONBF, 0); /* con buffer por linea se perderia la ultima si no termina en salto */
 }

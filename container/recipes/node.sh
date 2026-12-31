@@ -23,7 +23,7 @@ recipe_build() {
   else (cd "$OUT/app" && npm_target install --omit=dev); fi
 
   local pkg cache bin=node
-  case $OS in windows) pkg=node-win-$ARCH bin=node.exe ;; macos) pkg=node-darwin-$ARCH ;; *) pkg=node-linux-$ARCH ;; esac
+  case $OS in windows) pkg=node-win-$ARCH bin=node.exe ;; macos) pkg=node-darwin-$ARCH; [[ $ARCH != arm64 ]] || pkg=node-bin-darwin-arm64 ;; *) pkg=node-linux-$ARCH ;; esac
   cache=$WORK/runtime/$pkg-$NODE_TARGET_VERSION
   [[ -d $cache/node_modules/$pkg ]] || npm install --prefix "$cache" --force --no-save --no-audit --no-fund --loglevel=error "$pkg@$NODE_TARGET_VERSION"
   cp "$cache/node_modules/$pkg/bin/$bin" "$OUT/"

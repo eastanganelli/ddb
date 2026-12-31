@@ -27,6 +27,7 @@ recipe_build() {
     dir=$(find_runtime)
     [[ -n $dir ]] || die "no se pudo descargar Python para $TARGET"
   fi
+  find "$dir" -xtype l -delete  # en el de Windows, uv deja un enlace roto que corta la copia
   cp -rL "$dir" "$OUT/python"
   if [[ $OS == windows ]]; then bin=python/python.exe; else bin=python/bin/python3; fi
   [[ -f $OUT/$bin ]] || die "Python incompleto en $dir"

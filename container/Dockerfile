@@ -16,7 +16,11 @@ RUN pip3 install --break-system-packages --no-cache-dir ziglang==0.17.1 cargo-zi
  && printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' >/usr/local/bin/zig && chmod +x /usr/local/bin/zig
 
 FROM base AS build
-COPY . /ddb
+# Solo las fuentes: cambiar una receta o la documentacion no recompila los agentes.
+COPY CMakeLists.txt build-all.sh /ddb/
+COPY cmake /ddb/cmake
+COPY src /ddb/src
+COPY third_party /ddb/third_party
 RUN cd /ddb && OUT=/dist WORK=/tmp/build bash build-all.sh
 
 FROM scratch AS agents

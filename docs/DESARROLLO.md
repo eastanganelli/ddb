@@ -152,27 +152,28 @@ La imagen publicada sale de `container/Dockerfile.slim`, para amd64 y arm64.
 
 ## Qué está probado
 
-Estado al 29 de diciembre de 2026.
+Estado al 31 de diciembre de 2026.
 
 | | Windows (Wine 9) | Linux x64 | macOS |
 |---|---|---|---|
 | Agente: emparejar, instalar, iniciar, logs | sí | sí, con pruebas automáticas | no, solo compila |
 | C++ | `run`, `debug`, `--break` | `run`, `debug`, `--break` | no, solo compila |
-| Node | `run`, `debug`, `--break` | `run`, `debug`, `--break` | no |
-| Rust | no | `run`, `debug`, `--break` | no |
-| Python | no | `run`, `debug`, `--break` (a) | no |
-| .NET | no | `run`, `debug` (b) | no |
-| Electron | no | no | no soportado |
+| Node | `run`, `debug`, `--break` | `run`, `debug`, `--break` | no, solo compila |
+| Rust | no, solo compila | `run`, `debug`, `--break` | no |
+| Python | no, solo compila | `run`, `debug`, `--break` (a) | no, solo compila |
+| .NET | no, solo compila (b) | `run`, `debug`, `--break` | no, solo compila |
+| Electron | no, solo empaqueta | no, solo empaqueta | no soportado |
 
-(a) Con un Python local en lugar del que descarga `uv`.
-(b) Con el SDK de Ubuntu y su RID. Nunca se probó con WPF ni WinForms, ni la receta con paquetes de NuGet.
+(a) `--break` se probó con un Python local; `run` y `debug`, con el que descarga `uv`.
+(b) Incluye un proyecto con WPF y WinForms.
 
 Otras salvedades:
 
-- **Nada se probó en un Windows real.** Firewall, SmartScreen, Defender y ventanas gráficas están sin verificar.
-- **Dockerfile:** se construyó con sustitutos locales de las imágenes oficiales de .NET, Node, Rust y `uv`. No se probaron esas imágenes, la descarga de `netcoredbg` ni `rustup target add`.
-- **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy, no desde VS Code. `netcoredbg` no se probó.
-- **linux-arm64:** los agentes compilan; no se ejecutaron.
+- **En Windows y macOS reales** solo se comprobó, también en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`. Firewall, SmartScreen, Defender y ventanas gráficas están sin verificar.
+- **Dockerfile:** se construyó en x64 con las imágenes oficiales. En arm64 no se probó.
+- **Imagen liviana:** se probó en amd64, con C++ sumado encima.
+- **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy y, en .NET, un cliente de prueba de `netcoredbg`, no desde VS Code.
+- **linux-arm64:** solo se comprobó, en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`.
 
 ## Protocolo
 
@@ -304,6 +305,7 @@ Falta sumar Go a la imagen: este ejemplo no se probó.
 - `ddbd revoke` no corta las conexiones que ya están abiertas.
 - `--break` en Windows con C++ o Rust deja `gdbserver` expuesto en la red hasta que se conecta el debugger.
 - Solo IPv4.
+- En C++ para Windows, una DLL propia puede necesitar `libstdc++-6.dll` y `libgcc_s_seh-1.dll`, que la receta no copia.
 - `netcoredbg` se descarga sin verificar un hash.
 - El contenedor corre como root: en un host Linux, `.ddb/` queda a nombre de root.
 
@@ -312,10 +314,9 @@ Falta sumar Go a la imagen: este ejemplo no se probó.
 En orden sugerido:
 
 1. Probar en un Windows real, primero con C++ o Node y después con .NET (WPF y WinForms).
-2. Construir la imagen con las imágenes oficiales y corregir lo que falle.
-3. Definir si Ctrl+C en `ddb-dev debug` también debe cerrar la app remota. Hoy no la cierra.
-4. Integración continua: compilar los cinco destinos y correr `tests/e2e.sh`.
-5. Probar el agente en macOS.
-6. Probar Electron, y Rust, Python y .NET contra Windows.
-7. Probar `--break` desde VS Code.
-8. Número de versión en el protocolo.
+2. Definir si Ctrl+C en `ddb-dev debug` también debe cerrar la app remota. Hoy no la cierra.
+3. Probar con un tag `ddb-*` la publicación de la imagen en GHCR. El release ya se probó con `ddbd-debug-0.0.1`.
+4. Probar el agente en macOS.
+5. Probar Electron, y Rust, Python y .NET contra Windows.
+6. Probar `--break` desde VS Code.
+7. Número de versión en el protocolo.
