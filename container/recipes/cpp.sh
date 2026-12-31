@@ -35,3 +35,8 @@ recipe_build() {
   pick_exe
 }
 recipe_debug() { native_debug; }
+recipe_image() {
+  APT=(git cmake ninja-build)   # git, para FetchContent
+  case $TARGET in windows-x64) APT+=(g++-mingw-w64-x86-64-posix) ;; linux-x64) APT+=(g++) ;; *) image_zig ;; esac
+  image_gdb
+}

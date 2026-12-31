@@ -33,3 +33,20 @@ recipe_launch() {
 }
 # En Windows, Debug.WriteLine llega por OutputDebugString y lo captura el agente. En el resto hay que pedirlo.
 recipe_logs() { [[ $OS == windows ]] || ENVS=(DOTNET_DebugWriteToStdErr=1); }
+recipe_image() {
+  local v=3.2.0-1092 url   # la version, igual que en container/Dockerfile
+  APT=(libicu74)
+  DOCKERFILE="COPY --from=mcr.microsoft.com/dotnet/sdk:10.0 /usr/share/dotnet /usr/share/dotnet
+ENV DOTNET_ROOT=/usr/share/dotnet DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 PATH=/usr/share/dotnet:\$PATH"
+  [[ -n $BREAK ]] || return 0
+  url=https://github.com/Samsung/netcoredbg/releases/download/$v
+  APT+=(curl)
+  DOCKERFILE+=$'\n'"RUN mkdir -p /opt/ddb/netcoredbg && cd /opt/ddb/netcoredbg \\"$'\n'
+  case $TARGET in
+    windows-x64) APT+=(unzip); DOCKERFILE+=" && curl -fsSLO $url/netcoredbg-win64.zip && unzip -q netcoredbg-win64.zip && rm netcoredbg-win64.zip \\" ;;
+    linux-x64) DOCKERFILE+=" && curl -fsSL $url/netcoredbg-linux-amd64.tar.gz | tar xz \\" ;;
+    linux-arm64) DOCKERFILE+=" && curl -fsSL $url/netcoredbg-linux-arm64.tar.gz | tar xz \\" ;;
+    *) unsupported "--break" ;;
+  esac
+  DOCKERFILE+=$'\n'" && mv netcoredbg $TARGET"
+}

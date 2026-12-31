@@ -32,6 +32,8 @@ ddb-dev debug                    # builds, installs, starts and streams the logs
 
 There is also a [slim image](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, with no compilers, so you can add only what your project uses.
 
+`ddb-dev init` writes a minimal `compose.yaml` for your project and `ddb-dev` then starts the container for you: see [the guide](docs/USO.md#generar-el-contenedor-del-proyecto).
+
 ## Documentation
 
 The guides and the messages printed by the tools are in Spanish.

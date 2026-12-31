@@ -52,7 +52,7 @@ src/ddbd/       agente
   ui            interfaz de consola, con FTXUI
 container/      Dockerfile (completo), Dockerfile.slim, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
-tests/          e2e.sh y hostile.cpp
+tests/          e2e.sh, init.sh y hostile.cpp
 .github/        pipelines y empaquetado de releases
 third_party/    mbedTLS, FTXUI y mdns
 ```
@@ -122,7 +122,13 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 WINEPREFIX=/tmp/wine WINEDEB
 
 `LANG` en UTF-8 hace falta para nombres de archivo con acentos. Si el agente y la CLI corren en la misma máquina, los puertos local y remoto de un túnel tienen que ser distintos.
 
-No hay pruebas automáticas de las recetas.
+`ddb-dev init` y el lanzador tienen su propia prueba, que no construye imágenes. Si está Docker Compose, valida además cada YAML generado:
+
+```bash
+tests/init.sh
+```
+
+No hay pruebas automáticas de lo que compilan las recetas.
 
 ## Integración continua y releases
 
@@ -150,7 +156,7 @@ Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el bi
 - `ddb` y `ddbd` llevan versiones separadas. El protocolo no tiene número de versión: si cambia, publicá los dos.
 - GitHub no dispara ningún pipeline si se suben más de tres tags en un mismo push.
 - Cada release lleva un `.zip` (Windows) o `.tar.gz` por destino, con sus licencias, y `SHA256SUMS`. Los binarios no están firmados.
-- La versión de Zig está en `build.yml` y en `container/Dockerfile`: cambiala en los dos.
+- La versión de Zig está en `build.yml`, `container/Dockerfile` y `native-common.sh`: cambiala en los tres. Las demás versiones de herramientas se repiten en `container/Dockerfile` y en `recipe_image`; `tests/init.sh` avisa si difieren.
 
 La imagen publicada sale de `container/Dockerfile.slim`, para amd64 y arm64.
 
@@ -176,6 +182,7 @@ Otras salvedades:
 - **En Windows y macOS reales** solo se comprobó, también en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`. Firewall, SmartScreen, Defender y ventanas gráficas están sin verificar.
 - **Dockerfile:** se construyó en x64 con las imágenes oficiales. En arm64 no se probó.
 - **Imagen liviana:** se probó en amd64, con C++ sumado encima.
+- **`ddb-dev init`:** en Linux x64 con Docker Desktop se construyeron las imágenes y se compiló un proyecto mínimo de cada lenguaje para Windows, y además C++ para macOS y Linux x64, Rust para Linux arm64 y .NET para Linux x64. En macOS el lanzador no se probó, solo con bash 3.2; en WSL, tampoco.
 - **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy y, en .NET, un cliente de prueba de `netcoredbg`, no desde VS Code.
 - **Interfaz del agente:** se probó en Linux x64, dentro de `screen`, con teclado y mouse. No tiene pruebas automáticas ni se probó en Windows o macOS.
 - **linux-arm64:** solo se comprobó, en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`.
@@ -247,6 +254,10 @@ El protocolo no tiene número de versión: si cambia, hay que actualizar la imag
 
 **xtool, descartado para macOS.** [xtool](https://github.com/xtool-org/xtool) genera apps de iOS, no de macOS. Podría servir si algún día se agrega iOS como destino.
 
+**`ddb-dev` corre también fuera del contenedor.** Es el mismo archivo: si no encuentra las recetas, asume que está en la máquina y repite el comando adentro con Docker. Esa parte (`on_host`) tiene que andar con bash 3.2, el de macOS.
+
+**`ddb-home` es un volumen externo en el `compose.yaml` generado.** Lo comparten todos los proyectos, y así `docker compose down -v` no borra el emparejamiento.
+
 ## Agregar un lenguaje
 
 Creá `container/recipes/<nombre>.sh` (solo minúsculas) y, si querés que se detecte solo, sumalo a `detect` en `container/ddb-dev`. La receta se carga con `source` y define funciones:
@@ -254,6 +265,7 @@ Creá `container/recipes/<nombre>.sh` (solo minúsculas) y, si querés que se de
 | Función | Obligatoria | Qué hace |
 |---|---|---|
 | `recipe_build` | sí | Deja todo lo necesario en `$OUT` y define `EXE` |
+| `recipe_image` | para `init` | Suma a `APT` los paquetes y deja en `DOCKERFILE` el resto de las instrucciones para compilar para `$TARGET`; con `BREAK`, también el debugger |
 | `recipe_logs` | no | Ajusta `ENVS` o `RUN_ARGS` para `debug` |
 | `recipe_debug` | para `--break` | Copia el debugger a `$OUT/.ddb` y define cómo lanzarlo |
 | `recipe_launch` | para `--break` | Imprime la configuración de VS Code en JSON |

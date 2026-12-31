@@ -25,3 +25,9 @@ recipe_launch() {
 }
 # Lleva a stderr los console.log de las ventanas, que normalmente solo se ven en DevTools.
 recipe_logs() { ENVS=(ELECTRON_ENABLE_LOGGING=1 ELECTRON_ENABLE_STACK_DUMPING=1); }
+recipe_image() {
+  [[ $OS != macos ]] || unsupported "empaquetar"
+  image_node
+  DOCKERFILE+=" \\
+ && npm install -g --no-audit --no-fund @electron/packager@20.3.1"   # igual que en container/Dockerfile
+}

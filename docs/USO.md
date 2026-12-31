@@ -2,6 +2,7 @@
 
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
+- [Generar el contenedor del proyecto](#generar-el-contenedor-del-proyecto)
 - [Emparejar](#emparejar)
 - [Ejecutar y debuggear](#ejecutar-y-debuggear)
 - [Lenguajes y destinos](#lenguajes-y-destinos)
@@ -76,6 +77,43 @@ docker run -it --rm -v ddb-home:/ddb-home -v "$PWD/mi-app:/work/mi-app" -w /work
 - El volumen `ddb-home` guarda el emparejamiento. Sin él, tenés que emparejar cada vez.
 - El nombre de la carpeta es el nombre de la app en la otra PC. Si montás dos proyectos en una carpeta con el mismo nombre, se pisan: en ese caso usá `--id`.
 - En un host Linux podés sumar `--network host` para que `ddb` encuentre los equipos solo.
+
+## Generar el contenedor del proyecto
+
+`ddb-dev init` detecta el lenguaje y crea un `compose.yaml` con la imagen liviana más lo necesario para compilarlo. Después, `ddb-dev` levanta el contenedor por vos: no hace falta abrir una consola adentro.
+
+Necesita Docker Compose 2.17 o posterior. Instalá `ddb-dev` en tu máquina (Linux, macOS o WSL) una sola vez:
+
+```bash
+mkdir -p ~/.local/bin
+docker run --rm ghcr.io/eastanganelli/ddb cat /usr/local/bin/ddb-dev > ~/.local/bin/ddb-dev
+chmod +x ~/.local/bin/ddb-dev      # ~/.local/bin tiene que estar en el PATH
+```
+
+En la carpeta del proyecto:
+
+```bash
+ddb-dev init                              # pregunta el sistema de la otra PC
+ddb-dev ddb pair 192.168.1.50:51234       # solo la primera vez
+ddb-dev debug                             # o run, que compila en Release, o build
+ddb-dev shell                             # una terminal adentro, si la necesitás
+```
+
+- Cada comando corre en un contenedor nuevo, que se borra al terminar. El emparejamiento y los paquetes descargados quedan en volúmenes.
+- Si editás `compose.yaml`, la imagen se reconstruye en el siguiente comando.
+- Para usar breakpoints, creá el archivo con `ddb-dev init --break`: suma el debugger.
+- La imagen queda preparada para un solo destino. Para otro: `ddb-dev init --target linux-x64 --force`.
+- `init` no detecta bibliotecas del sistema: si tu proyecto usa, por ejemplo, OpenCV, agregala a mano en `compose.yaml`.
+- En Windows sin WSL, usá Docker Compose directamente: `docker volume create ddb-home` una vez, y `docker compose run --rm dev ddb-dev debug`.
+
+| Opción de `init` | Para qué |
+|---|---|
+| `--target T` | Sistema de la otra PC. Sin terminal es obligatoria |
+| `--lang L`, `--id NOMBRE` | Igual que en `run` y `debug` |
+| `--break` | Sumar el debugger |
+| `--image I` | Otra imagen liviana de base |
+| `--force` | Reemplazar el `compose.yaml` que haya |
+| `--stdout` | Mostrarlo sin guardarlo |
 
 ## Emparejar
 
@@ -181,6 +219,8 @@ Esto es lo que las recetas contemplan, no lo que ya se verificó: mirá [qué es
 ## Referencia de comandos
 
 ### `ddb-dev <run|debug|build> [carpeta] [opciones] [-- argumentos]`
+
+`init`, `shell` y `ddb` están en [Generar el contenedor del proyecto](#generar-el-contenedor-del-proyecto).
 
 | Opción | Para qué |
 |---|---|

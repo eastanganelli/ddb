@@ -56,3 +56,4 @@ recipe_launch() {
   jq -n --arg l "$SRC" --arg r "$(remote_dir)/app" '{name:"ddb: Python",type:"debugpy",request:"attach",connect:{host:"127.0.0.1",port:5678},pathMappings:[{localRoot:$l,remoteRoot:$r}],justMyCode:true}'
 }
 recipe_logs() { ENVS+=(PYTHONFAULTHANDLER=1); }
+recipe_image() { DOCKERFILE="COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv"; }   # igual que en container/Dockerfile

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # ddb-dev: compila un proyecto para el equipo emparejado, lo ejecuta o lo debuggea ahi.
+# Fuera del contenedor (Linux y macOS) lanza ese mismo comando adentro, con el compose.yaml del proyecto.
 # Lo especifico de cada lenguaje vive en recipes/<lenguaje>.sh; ddb y ddbd solo mueven y lanzan archivos.
 set -euo pipefail
 RECIPES=${DDB_RECIPES:-/opt/ddb/recipes}
@@ -7,10 +8,12 @@ export DDB_SHARE=${DDB_SHARE:-/opt/ddb}
 
 usage() { cat <<'U'
 ddb-dev <run|debug|build> [carpeta] [opciones] [-- argumentos de la app]
+ddb-dev init [carpeta] [--target T] [--lang L] [--id NOMBRE] [--break] [--image I] [--force] [--stdout]
 
   run      compila, instala lo que cambio, inicia y muestra el log
   debug    igual, pero en modo Debug: logs en vivo y completos, tambien los que no van a stdout
   build    solo compila en <carpeta>/.ddb/out
+  init     genera un compose.yaml con lo minimo para compilar el proyecto
 
   --lang L       dotnet | cpp | rust | python | node | electron (por defecto, se detecta)
   --break        (con debug) la app espera a que conectes un debugger, para usar breakpoints
@@ -20,21 +23,68 @@ ddb-dev <run|debug|build> [carpeta] [opciones] [-- argumentos de la app]
   --exe NOMBRE   ejecutable a iniciar, si la compilacion genera varios
   --target T     windows-x64 | linux-x64 | linux-arm64 | macos-x64 | macos-arm64 (por defecto, el del equipo)
   -s EQUIPO      equipo, si hay varios emparejados
+
+Solo con init (--break suma el debugger a la imagen):
+  --image I      imagen liviana de base (por defecto, ghcr.io/eastanganelli/ddb:latest)
+  --force        reemplaza el compose.yaml que haya
+  --stdout       lo muestra en vez de guardarlo
+
+Solo desde tu maquina, en la carpeta del proyecto:
+  ddb-dev shell          abre una terminal en el contenedor
+  ddb-dev ddb <...>      ejecuta ddb en el contenedor; por ejemplo: ddb-dev ddb pair 192.168.1.50:51234
 U
 }
 die() { echo "error: $*" >&2; exit 1; }
 need() {  # la imagen liviana no trae toolchains
   local t; for t; do command -v "$t" >/dev/null || die "$LANG_: falta $t en este contenedor (ver \"Imagen liviana\" en docs/USO.md)"; done
 }
+app_id() { basename "$1" | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//; s/\.*$//'; }
 unsupported() { die "$LANG_: $1 no esta soportado para $TARGET"; }
 
+# En la maquina no estan las recetas. macOS trae bash 3.2: hasta el final de on_host, nada mas nuevo que eso.
+on_host() {
+  local mode=${1:-} image=ghcr.io/eastanganelli/ddb:latest name prev= a tty=()
+  case $mode in
+    run|debug|build|init|shell|ddb) ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  command -v docker >/dev/null || die "falta docker"
+  if [[ $mode == init ]]; then
+    for a in "$@"; do [[ $prev != --image ]] || image=$a; prev=$a; done
+    name=$(app_id "$PWD"); [[ -n $name ]] || die "el nombre de la carpeta no sirve como nombre de app: renombrala"
+    [[ ! -t 0 || ! -t 1 ]] || tty=(-t)
+    exec docker run --rm -i ${tty[@]+"${tty[@]}"} -v "$PWD:/work/$name" -w "/work/$name" "$image" ddb-dev "$@"
+  fi
+  [[ -f compose.yaml ]] || die "no hay compose.yaml en esta carpeta: crealo con ddb-dev init"
+  case $mode in
+    shell) set -- bash ;;
+    ddb) ;;
+    *) set -- ddb-dev "$@" ;;
+  esac
+  docker volume create ddb-home >/dev/null
+  # "compose run" no reconstruye la imagen si cambio el compose.yaml. Construir siempre exigiria tener red.
+  if [[ ! .ddb/image -nt compose.yaml ]]; then
+    mkdir -p .ddb; echo '*' 2>/dev/null >.ddb/.gitignore || true
+    touch .ddb/image.new 2>/dev/null || true   # antes de construir, por si se edita mientras tanto
+    docker compose -f compose.yaml build dev
+    mv -f .ddb/image.new .ddb/image 2>/dev/null || true
+  fi
+  exec docker compose -f compose.yaml run --rm dev "$@"
+}
+[[ -n ${DDB_RECIPES:-} || -d $RECIPES ]] || on_host "$@"
+
 MODE=${1:-}; shift || true
-case $MODE in run|debug|build) ;; -h|--help) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
+case $MODE in run|debug|build|init) ;; -h|--help) usage; exit 0 ;; *) usage >&2; exit 2 ;; esac
 SRC=. LANG_= ID= PROJECT= EXE= TARGET= BREAK= DEVICE=() APP_ARGS=() USER_ENVS=()
+IMAGE= FORCE= STDOUT=
 while (($#)); do
   case $1 in
-    --env|--lang|--id|--project|--exe|--target|-s) (($# > 1)) || die "falta el valor de $1" ;;&
+    --env|--lang|--id|--project|--exe|--target|--image|-s) (($# > 1)) || die "falta el valor de $1" ;;&
     --break) BREAK=1; shift ;;
+    --image) IMAGE=$2; shift 2 ;;
+    --force) FORCE=1; shift ;;
+    --stdout) STDOUT=1; shift ;;
     --env) USER_ENVS+=("$2"); shift 2 ;;
     --lang) LANG_=$2; shift 2 ;;
     --id) ID=$2; shift 2 ;;
@@ -48,7 +98,11 @@ while (($#)); do
     *) SRC=$1; shift ;;
   esac
 done
-[[ -z $BREAK || $MODE == debug ]] || die "--break solo sirve con debug"
+[[ -z $BREAK || $MODE == debug || $MODE == init ]] || die "--break solo sirve con debug o init"
+if [[ $MODE == init ]]; then
+  [[ -z $PROJECT$EXE ]] && ((${#DEVICE[@]} + ${#USER_ENVS[@]} + ${#APP_ARGS[@]} == 0)) ||
+    die "init no usa --project, --exe, --env, -s ni argumentos de la app: van en run o debug"
+elif [[ -n $IMAGE$FORCE$STDOUT ]]; then die "--image, --force y --stdout solo sirven con init"; fi
 SRC=$(cd "$SRC" 2>/dev/null && pwd) || die "no existe la carpeta del proyecto"
 
 detect() {
@@ -63,14 +117,22 @@ detect() {
 [[ -n $LANG_ ]] || LANG_=$(detect)
 [[ $LANG_ =~ ^[a-z]+$ && -f $RECIPES/$LANG_.sh ]] || die "no hay receta para \"$LANG_\""
 
-if [[ -z $ID ]]; then ID=$(basename "$SRC" | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//; s/\.*$//'); fi
+if [[ -z $ID ]]; then ID=$(app_id "$SRC"); fi
 [[ -n $ID ]] || die "indica --id"
+if [[ -z $TARGET && $MODE == init ]]; then  # todavia puede no haber un equipo emparejado
+  [[ -t 0 ]] || die "indica --target"
+  echo "Sistema de la PC donde va a correr la app:" >&2
+  PS3="Numero: "
+  select TARGET in windows-x64 linux-x64 linux-arm64 macos-arm64 macos-x64; do [[ -z $TARGET ]] || break; done
+fi
 if [[ -z $TARGET ]]; then
   read -r os arch _ < <(ddb "${DEVICE[@]}" info) || die "no se pudo consultar el equipo (o indica --target)"
   TARGET=$os-$arch
 fi
 case $TARGET in windows-x64|linux-x64|linux-arm64|macos-x64|macos-arm64) ;; *) die "destino no soportado: $TARGET" ;; esac
 OS=${TARGET%-*} ARCH=${TARGET#*-}
+# shellcheck source=/dev/null
+[[ $MODE != init ]] || { source "$RECIPES/init-compose.sh"; init_compose; exit 0; }
 
 WORK=$SRC/.ddb OUT=$SRC/.ddb/out/$TARGET
 mkdir -p "$WORK"; echo '*' >"$WORK/.gitignore"

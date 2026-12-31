@@ -40,3 +40,10 @@ recipe_launch() {
   jq -n --arg l "$SRC" --arg r "$(remote_dir)/app" '{name:"ddb: Node",type:"node",request:"attach",address:"127.0.0.1",port:9229,localRoot:$l,remoteRoot:$r,continueOnAttach:true}'
 }
 recipe_logs() { RUN_ARGS=(--enable-source-maps --trace-uncaught "${RUN_ARGS[@]}"); }
+image_node() {
+  DOCKERFILE="COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \\
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx"
+}
+recipe_image() { image_node; }

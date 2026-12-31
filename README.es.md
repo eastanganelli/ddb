@@ -32,6 +32,8 @@ ddb-dev debug                    # compila, instala, inicia y muestra los logs e
 
 Hay también una [imagen liviana](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, sin compiladores, para sumarle solo lo que use tu proyecto.
 
+`ddb-dev init` escribe un `compose.yaml` mínimo para tu proyecto y `ddb-dev` después levanta el contenedor por vos: ver [la guía](docs/USO.md#generar-el-contenedor-del-proyecto).
+
 ## Documentación
 
 - [Guía de uso](docs/USO.md): instalación, emparejamiento, debug, comandos y problemas frecuentes.
