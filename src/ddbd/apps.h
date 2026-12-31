@@ -29,6 +29,8 @@ public:
     void logs(Channel& ch, bool follow);
     bool installed() const;
     std::string status();
+    bool running();
+    std::string log_tail(size_t max) const;  // lineas completas del final del log
     std::string files_dir() const { return to_utf8(files_); }
 
 private:

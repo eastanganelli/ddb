@@ -24,9 +24,19 @@ if(WIN32)
   target_link_libraries(ddb_common PUBLIC ws2_32 iphlpapi bcrypt advapi32 shell32)
 endif()
 
+# Interfaz de consola del agente.
+file(GLOB_RECURSE FTXUI_SRC CONFIGURE_DEPENDS third_party/ftxui/src/*.cpp)
+add_library(ftxui STATIC EXCLUDE_FROM_ALL ${FTXUI_SRC})
+target_include_directories(ftxui SYSTEM PUBLIC third_party/ftxui/include PRIVATE third_party/ftxui/src)
+target_link_libraries(ftxui PUBLIC Threads::Threads)
+if(WIN32)
+  target_compile_definitions(ftxui PRIVATE UNICODE _UNICODE NOMINMAX)
+endif()
+
 add_executable(ddb src/ddb/main.cpp)
 add_executable(ddbd src/ddbd/main.cpp src/ddbd/apps.cpp src/ddbd/autostart.cpp src/ddbd/debug_output.cpp
-  src/ddbd/process_posix.cpp src/ddbd/process_win.cpp)
+  src/ddbd/process_posix.cpp src/ddbd/process_win.cpp src/ddbd/activity.cpp src/ddbd/pairing.cpp src/ddbd/ui.cpp)
+target_link_libraries(ddbd PRIVATE ftxui)
 foreach(t ddb ddbd)
   target_link_libraries(${t} PRIVATE ddb_common)
   if(NOT MSVC)

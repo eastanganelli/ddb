@@ -11,13 +11,16 @@
 #include "../common/relay.h"
 #include "../common/trust.h"
 #include "../common/util.h"
+#include "activity.h"
 #include "apps.h"
 #include "autostart.h"
 #include "debug_output.h"
+#include "pairing.h"
+#include "ui.h"
 
 static const char* kUsage =
     "ddbd - agente de Desktop Debug Bridge\n\n"
-    "  ddbd [opciones]            inicia el agente\n"
+    "  ddbd [opciones]            inicia el agente; en una terminal, con interfaz\n"
     "  ddbd pair                  muestra un codigo para emparejar una computadora\n"
     "  ddbd peers                 lista las computadoras autorizadas\n"
     "  ddbd revoke <nombre>       quita la autorizacion\n"
@@ -25,6 +28,7 @@ static const char* kUsage =
     "Opciones:\n"
     "  --port N         puerto (por defecto 47800)\n"
     "  --no-mdns        no anunciarse en la red\n"
+    "  --no-ui          mensajes simples en lugar de la interfaz\n"
     "  --allow-public   aceptar conexiones desde IP publicas\n"
     "  --allow-admin    permitir correr como root/administrador\n";
 
@@ -34,7 +38,7 @@ static TrustStore g_peers("authorized");
 
 struct Options {
     uint16_t port = kDefaultPort;
-    bool mdns = true, allow_public = false, allow_admin = false;
+    bool mdns = true, ui = true, allow_public = false, allow_admin = false;
 };
 
 // start/exec: [cmd, app, exe, cantidad de variables, CLAVE=valor..., argumentos...]
@@ -62,7 +66,7 @@ static void forward(Channel& ch, uint16_t port) {
     relay(ch, s, true);
 }
 
-static void handle_request(Channel& ch, Apps& apps) {
+static void handle_request(Channel& ch, Apps& apps, const std::string& ip) {
     auto req = ch.expect(Msg::Request);
     if (req.empty()) throw Error("pedido vacio");
     const std::string cmd = req[0];
@@ -71,28 +75,38 @@ static void handle_request(Channel& ch, Apps& apps) {
         return req[i];
     };
 
+    auto tell = [&](const char* what) { report(arg(1) + ": " + what + " desde " + ip); };
+
     if (cmd == "info") {
         ch.send(Msg::Ok, {host_name(), os_name(), arch_name()});
     } else if (cmd == "install" || cmd == "push") {
         apps.get(arg(1), cmd == "push")->sync(ch, arg(2), cmd == "install");
+        tell("archivos recibidos");
     } else if (cmd == "set-exe") {
         apps.get(arg(1), true)->set_exe(arg(2));
         ch.send(Msg::Ok);
     } else if (cmd == "start") {
         auto app = apps.get(arg(1), true);
         auto [env, args] = launch_args(req);
-        ch.send(Msg::Ok, {std::to_string(app->start(arg(2), args, env))});
+        long pid = app->start(arg(2), args, env);
+        tell("iniciada");
+        ch.send(Msg::Ok, {std::to_string(pid)});
     } else if (cmd == "exec") {
         auto [env, args] = launch_args(req);
-        apps.get(arg(1), true)->exec(ch, arg(2), args, env);
+        auto app = apps.get(arg(1), true);
+        tell("ejecucion con consola");
+        app->exec(ch, arg(2), args, env);
     } else if (cmd == "path") {
         ch.send(Msg::Ok, {apps.get(arg(1), true)->files_dir()});
     } else if (cmd == "forward") {
         forward(ch, parse_host_port("x:" + arg(1), 0).second);
     } else if (cmd == "stop") {
-        ch.send(Msg::Ok, {apps.get(arg(1), true)->stop() ? "1" : "0"});
+        bool stopped = apps.get(arg(1), true)->stop();
+        if (stopped) tell("detenida");
+        ch.send(Msg::Ok, {stopped ? "1" : "0"});
     } else if (cmd == "uninstall") {
         apps.get(arg(1), true)->uninstall();
+        tell("desinstalada");
         ch.send(Msg::Ok);
     } else if (cmd == "logs") {
         apps.get(arg(1), true)->logs(ch, arg(2) == "1");
@@ -113,21 +127,40 @@ static void serve_client(Socket sock, const std::string& ip, const Identity& id,
     try {
         ch = Channel::session(std::move(sock), true, id, [](const std::string& fp) { return g_peers.contains(fp); });
     } catch (const std::exception&) {
-        printf("rechazada: %s (no emparejada o conexion invalida)\n", ip.c_str());
+        report("rechazada: " + ip + " (no emparejada o conexion invalida)");
         return;
     }
     try {
-        handle_request(*ch, apps);
+        handle_request(*ch, apps, ip);
     } catch (const std::exception& e) {
         try { ch->send(Msg::Error, {e.what()}); } catch (...) {}
     }
     ch->finish();
 }
 
+static void accept_clients(const Socket& srv, const Options& opt, const Identity& id, Apps& apps) {
+    while (!g_stop) {
+        if (!srv.wait_readable(300)) continue;
+        std::string ip;
+        Socket c = srv.accept(&ip);
+        if (!c.valid()) continue;
+        if (!opt.allow_public && !is_private_ipv4(ip)) {
+            report("rechazada: " + ip + " (IP publica)");
+            continue;
+        }
+        if (g_clients >= 32) continue;
+        ++g_clients;
+        std::thread([s = std::move(c), ip, &id, &apps]() mutable {
+            serve_client(std::move(s), ip, id, apps);
+            --g_clients;
+        }).detach();
+    }
+}
+
 static int run_agent(const Options& opt) {
     if (is_elevated() && !opt.allow_admin)
         throw Error("ddbd ejecuta lo que le manden: no lo corras como root/administrador (o usa --allow-admin)");
-    Identity id = Identity::load_or_create("agent");
+    static Identity id = Identity::load_or_create("agent");
     uint16_t port = 0;
     Socket srv = Socket::listen(opt.port, &port);
     write_file(config_dir() / "port", std::to_string(port));
@@ -137,70 +170,44 @@ static int run_agent(const Options& opt) {
     std::signal(SIGINT, [](int) { g_stop = true; });
     std::signal(SIGTERM, [](int) { g_stop = true; });
     static Apps apps;  // los hilos de clientes pueden seguir vivos al salir
-    printf("ddbd en %s (%s-%s), puerto %u\n", host_name().c_str(), os_name(), arch_name(), port);
+    std::vector<std::string> notices{"ddbd en " + host_name() + " (" + os_name() + "-" + arch_name() + "), puerto " + std::to_string(port)};
     if (!watch_debug_output([](unsigned long pid, const std::string& text) { apps.debug_output(pid, text); }))
-        printf("aviso: otro programa (¿DebugView?) ya captura OutputDebugString; esos mensajes no van a llegar a ddb\n");
-    if (g_peers.all().empty()) printf("Todavia no hay computadoras autorizadas: ejecuta \"ddbd pair\"\n");
+        notices.push_back("aviso: otro programa (¿DebugView?) ya captura OutputDebugString; esos mensajes no van a llegar a ddb");
 
-    while (!g_stop) {
-        if (!srv.wait_readable(300)) continue;
-        std::string ip;
-        Socket c = srv.accept(&ip);
-        if (!c.valid()) continue;
-        if (!opt.allow_public && !is_private_ipv4(ip)) {
-            printf("rechazada: %s (IP publica)\n", ip.c_str());
-            continue;
-        }
-        if (g_clients >= 32) continue;
-        ++g_clients;
-        std::thread([s = std::move(c), ip, &id]() mutable {
-            serve_client(std::move(s), ip, id, apps);
-            --g_clients;
-        }).detach();
+    if (opt.ui && interactive_console()) {
+#ifndef _WIN32
+        std::signal(SIGHUP, [](int) { g_stop = true; });  // cerraron la ventana: no dejar apps huerfanas
+#endif
+        std::thread server([&] { accept_clients(srv, opt, id, apps); });
+        run_ui({apps, g_peers, {port, opt.mdns, opt.allow_public}, g_stop, notices});
+        g_stop = true;
+        server.join();
+    } else {
+        if (g_peers.all().empty()) notices.push_back("Todavia no hay computadoras autorizadas: ejecuta \"ddbd pair\"");
+        for (auto& n : notices) report(n);
+        accept_clients(srv, opt, id, apps);
+        printf("\n");
     }
-    printf("\nCerrando apps...\n");
+    printf("Cerrando apps...\n");
     ann.reset();
     apps.stop_all();
     std::_Exit(0);
 }
 
 static int run_pair(const Options& opt) {
-    Identity id = Identity::load_or_create("agent");
     std::string saved = read_file(config_dir() / "port");
-    std::string agent_port = saved.empty() ? std::to_string(opt.port) : saved;
-    uint16_t port = 0;
-    Socket srv = Socket::listen(0, &port);
-    std::string code = random_code();
-
-    printf("En la otra computadora ejecuta \"ddb pair\" e ingresa este codigo:\n\n    %s\n\n", code.c_str());
-    for (auto& a : local_ipv4()) printf("Direccion: %s:%u\n", ip_string(a).c_str(), port);
-    printf("Vence en 2 minutos.\n");
-    std::unique_ptr<Announcer> ann;
-    if (opt.mdns) ann = std::make_unique<Announcer>(DDB_PAIR_SERVICE, port, id.fingerprint);
-
-    auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
-    // 3 intentos por codigo: un atacante activo tiene 3 en 1.000.000 y no puede seguir offline.
-    for (int fails = 0; fails < 3 && std::chrono::steady_clock::now() < end;) {
-        if (!srv.wait_readable(300)) continue;
-        std::string ip;
-        Socket c = srv.accept(&ip);
-        if (!c.valid() || (!opt.allow_public && !is_private_ipv4(ip))) continue;
-        try {
-            auto ch = Channel::pairing(std::move(c), true, code);
-            auto v = ch->expect(Msg::Request);  // huella, nombre
-            if (v.size() != 2 || v[0].size() != 64 || v[0].find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw Error("datos invalidos");
-            Peer p;
-            p.fingerprint = v[0];
-            p.name = printable(v[1]);
-            g_peers.put(p);
-            ch->send(Msg::Ok, {id.fingerprint, host_name(), os_name(), agent_port});
-            printf("\nEmparejado con %s (%s)\n", p.name.c_str(), ip.c_str());
-            return 0;
-        } catch (const std::exception&) {
-            ++fails;
-            printf("Intento fallido desde %s (%d de 3)\n", ip.c_str(), fails);
-        }
+    uint16_t agent_port = saved.empty() ? opt.port : parse_host_port("x:" + saved, 0).second;
+    const std::atomic<bool> cancel{false};
+    auto peer = pair_once({agent_port, opt.mdns, opt.allow_public}, g_peers, cancel,
+        [](const PairOffer& o) {
+            printf("En la otra computadora ejecuta \"ddb pair\" e ingresa este codigo:\n\n    %s\n\n", o.code.c_str());
+            for (auto& a : o.addresses) printf("Direccion: %s\n", a.c_str());
+            printf("Vence en 2 minutos.\n");
+        },
+        [](const std::string& ip, int fails) { printf("Intento fallido desde %s (%d de %d)\n", ip.c_str(), fails, kPairAttempts); });
+    if (peer) {
+        printf("\nEmparejado con %s (%s)\n", peer->name.c_str(), peer->host.c_str());
+        return 0;
     }
     printf("Emparejamiento cancelado. Ejecuta \"ddbd pair\" para generar otro codigo.\n");
     return 1;
@@ -217,6 +224,7 @@ int main(int argc, char** argv) {
             const std::string& a = args[i];
             if (a == "--port" && i + 1 < args.size()) opt.port = parse_host_port("x:" + args[++i], 0).second;
             else if (a == "--no-mdns") opt.mdns = false;
+            else if (a == "--no-ui") opt.ui = false;
             else if (a == "--allow-public") opt.allow_public = true;
             else if (a == "--allow-admin") opt.allow_admin = true;
             else if (a == "-h" || a == "--help") { std::cout << kUsage; return 0; }

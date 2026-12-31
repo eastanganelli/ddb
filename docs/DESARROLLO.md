@@ -47,11 +47,14 @@ src/ddbd/       agente
   process_*     lanzar y matar árboles de procesos (posix, win)
   debug_output  captura de OutputDebugString (Windows)
   autostart     inicio con la sesión
+  pairing       ofrecer un código y esperar a una computadora
+  activity      mensajes del agente, a stdout o a la interfaz
+  ui            interfaz de consola, con FTXUI
 container/      Dockerfile (completo), Dockerfile.slim, ddb-dev, recetas y ddb_live_output.c
 cmake/zig.cmake compilación cruzada con Zig
 tests/          e2e.sh y hostile.cpp
 .github/        pipelines y empaquetado de releases
-third_party/    mbedTLS y mdns
+third_party/    mbedTLS, FTXUI y mdns
 ```
 
 Convenciones:
@@ -132,7 +135,7 @@ Los pipelines corren solo al subir un tag, que dice qué compilar, cómo y con q
 | Tag | Qué publica |
 |---|---|
 | `ddbd-release-1.0.5` | release con el agente para los cinco destinos |
-| `ddb-release-1.0.5` | release con la CLI para los cinco destinos e imagen `ghcr.io/eastanganelli/ddb:1.0.5` y `:latest` |
+| `ddb-release-1.0.5` | release con la CLI para Linux x64 y arm64, e imagen `ghcr.io/eastanganelli/ddb:1.0.5` y `:latest` |
 | `ddbd-debug-1.0.5` | lo mismo que `ddbd-release`, sin optimizar y con símbolos; el release queda como preliminar |
 | `ddb-debug-1.0.5` | ídem para la CLI; la imagen es `:1.0.5-debug` y no mueve `:latest` |
 
@@ -143,6 +146,7 @@ git push origin ddbd-release-1.0.5
 
 Antes de publicar, `build.yml` corre `tests/e2e.sh` en Linux x64 y ejecuta el binario con `--help` en cada sistema real. Si algo falla, no se publica nada.
 
+- `ddb` se publica solo para Linux porque corre dentro del contenedor. Los destinos de cada uno están en `ddb.yml` y `ddbd.yml`.
 - `ddb` y `ddbd` llevan versiones separadas. El protocolo no tiene número de versión: si cambia, publicá los dos.
 - GitHub no dispara ningún pipeline si se suben más de tres tags en un mismo push.
 - Cada release lleva un `.zip` (Windows) o `.tar.gz` por destino, con sus licencias, y `SHA256SUMS`. Los binarios no están firmados.
@@ -173,6 +177,7 @@ Otras salvedades:
 - **Dockerfile:** se construyó en x64 con las imágenes oficiales. En arm64 no se probó.
 - **Imagen liviana:** se probó en amd64, con C++ sumado encima.
 - **Breakpoints:** se probaron con GDB y con clientes de prueba del inspector y de debugpy y, en .NET, un cliente de prueba de `netcoredbg`, no desde VS Code.
+- **Interfaz del agente:** se probó en Linux x64, dentro de `screen`, con teclado y mouse. No tiene pruebas automáticas ni se probó en Windows o macOS.
 - **linux-arm64:** solo se comprobó, en GitHub Actions, que `ddb` y `ddbd` arrancan con `--help`.
 
 ## Protocolo
@@ -235,6 +240,8 @@ El protocolo no tiene número de versión: si cambia, hay que actualizar la imag
 **`relay` nunca se bloquea escribiendo del lado local.** Si el proceso remoto deja de leer porque él mismo está escribiendo, un envío bloqueante traba las dos puntas. Los datos se acumulan en memoria y se confirman recién al entregarlos, con una ventana de 128 KiB. Esto ya causó un bloqueo intermitente: cuidado al tocarlo.
 
 **gdbserver.** Escucha en todas las interfaces aunque se le pida `127.0.0.1`. En Linux se usa por stdio, con `ddb exec --listen`. En Windows no se encontró forma de hacer lo mismo, así que se limita con `--once`.
+
+**Interfaz del agente.** `ui` solo mira y maneja `Apps` y `TrustStore`: no participa de la red ni del protocolo. Un hilo de trabajo lee el disco y detiene apps; el que dibuja usa una copia, así no se congela mientras una app tarda en cerrar. Los logs se limpian de secuencias de escape antes de mostrarlos, porque una app podría usarlas para controlar la terminal. Todo mensaje del agente sale por `report`: un `printf` suelto rompería la pantalla.
 
 **Zig para compilar los agentes.** Un solo toolchain compila a los cinco destinos desde Linux, sin el SDK de Apple.
 
@@ -301,6 +308,7 @@ Falta sumar Go a la imagen: este ejemplo no se probó.
 - Los enlaces simbólicos a carpetas no se copian: un `.app` de macOS con frameworks no funciona.
 - `log.txt` no tiene tope de tamaño. Se vacía en cada inicio.
 - En Windows, `stop` cierra la app sin avisarle.
+- La interfaz no muestra como corriendo lo que se lanza con `exec`, que usa `--break` en .NET y, en Linux, también en C++ y Rust.
 - Si el agente muere de golpe en Linux o macOS, las apps que lanzó siguen abiertas.
 - `ddbd revoke` no corta las conexiones que ya están abiertas.
 - `--break` en Windows con C++ o Rust deja `gdbserver` expuesto en la red hasta que se conecta el debugger.

@@ -1,4 +1,4 @@
-# Compila ddb o ddbd para los cinco destinos, lo prueba y publica un release con los binarios.
+# Compila ddb o ddbd para los destinos indicados, lo prueba y publica un release con los binarios.
 # No corre solo: lo llaman ddb.yml y ddbd.yml cuando se sube un tag <binario>-<release|debug>-<X.Y.Z>.
 name: build
 on:
@@ -6,6 +6,10 @@ on:
     inputs:
       bin:
         description: ddb o ddbd
+        required: true
+        type: string
+      targets:
+        description: destinos, como lista JSON (linux-x64 tiene que estar, ahi corren las pruebas)
         required: true
         type: string
     outputs:
@@ -45,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [windows-x64, linux-x64, linux-arm64, macos-arm64, macos-x64]
+        target: ${{ fromJSON(inputs.targets) }}
     env:
       BIN: ${{ inputs.bin }}
       TARGET: ${{ matrix.target }}
@@ -82,17 +86,16 @@ jobs:
   smoke:
     name: arrancar en ${{ matrix.target }}
     needs: compile
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ fromJSON('{
+        "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm",
+        "macos-arm64": "macos-15", "macos-x64": "macos-15-intel"
+      }')[matrix.target] }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: windows-x64, runner: windows-2025 }
-          - { target: linux-x64, runner: ubuntu-24.04 }
-          - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: macos-arm64, runner: macos-15 }
-          - { target: macos-x64, runner: macos-15-intel }
+        target: ${{ fromJSON(inputs.targets) }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -133,4 +136,4 @@ jobs:
           title="$BIN $VERSION" flags=()
           [[ $KIND == release ]] || { title+=" (debug)"; flags=(--prerelease); }
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$title" \
-            --notes "Binarios de $BIN $VERSION ($KIND) para Windows, Linux y macOS. No estan firmados. Verificalos con SHA256SUMS." "${flags[@]}"
+            --notes "Binarios de $BIN $VERSION ($KIND). No estan firmados. Verificalos con SHA256SUMS." "${flags[@]}"

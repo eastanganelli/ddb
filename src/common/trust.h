@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "util.h"
+
 // Equipo emparejado. host/port/os solo los usa la CLI.
 struct Peer {
     std::string fingerprint, name, host, os;
@@ -20,6 +22,7 @@ public:
     // Por nombre exacto o prefijo de huella (minimo 6). Falla si es ambiguo.
     std::optional<Peer> find(const std::string& key) const;
     bool remove(const std::string& key);
+    fs::file_time_type changed() const;  // para no releer la lista si nadie la toco
 
 private:
     void save(const std::vector<Peer>& v) const;

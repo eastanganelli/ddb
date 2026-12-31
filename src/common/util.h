@@ -18,6 +18,7 @@ std::string to_utf8(const fs::path& p);
 
 std::vector<std::string> utf8_args(int argc, char** argv);
 void setup_console();
+bool interactive_console();                  // hay una persona delante: teclado y pantalla son una terminal
 
 fs::path config_dir();                       // $DDB_HOME, ~/.ddb o %LOCALAPPDATA%\ddb
 fs::path executable_path();

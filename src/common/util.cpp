@@ -66,6 +66,16 @@ void setup_console() {
     setvbuf(stdout, nullptr, _IONBF, 0);
 }
 
+bool interactive_console() {
+#ifdef _WIN32
+    DWORD m;
+    return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &m) && GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &m);
+#else
+    const char* term = std::getenv("TERM");
+    return isatty(0) && isatty(1) && term && *term && std::strcmp(term, "dumb") != 0;
+#endif
+}
+
 fs::path config_dir() {
     fs::path dir;
 #ifdef _WIN32

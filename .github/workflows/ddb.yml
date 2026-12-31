@@ -16,6 +16,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       bin: ddb
+      # Corre dentro del contenedor, que siempre es Linux.
+      targets: '["linux-x64", "linux-arm64"]'
 
   image:
     name: publicar la imagen

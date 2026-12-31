@@ -57,11 +57,13 @@ docker build --target agents -o dist -f container/Dockerfile .
 
 Copiá a la PC de prueba el `ddbd` de su carpeta: `dist/windows-x64`, `linux-x64`, `linux-arm64`, `macos-arm64` o `macos-x64`. No lleva instalador.
 
-Ejecutalo con tu usuario normal y dejá la terminal abierta:
+Ejecutalo con tu usuario normal, desde una terminal, y dejala abierta:
 
 ```
 ddbd
 ```
+
+Se abre la [interfaz del agente](#interfaz-del-agente). Al cerrarla se cierran también las apps que haya iniciado.
 
 Para que arranque solo al entrar a tu sesión: `ddbd autostart on` (y `off` para quitarlo).
 
@@ -79,7 +81,7 @@ docker run -it --rm -v ddb-home:/ddb-home -v "$PWD/mi-app:/work/mi-app" -w /work
 
 Se hace una vez por equipo.
 
-1. Con `ddbd` corriendo en la PC de prueba, abrí otra terminal ahí y ejecutá `ddbd pair`. Muestra una dirección y un código de 6 dígitos que vence a los 2 minutos.
+1. En la interfaz de `ddbd`, apretá `p`. O, con `ddbd` corriendo, ejecutá `ddbd pair` en otra terminal. Muestra una dirección y un código de 6 dígitos que vence a los 2 minutos.
 2. En el contenedor:
 
 ```bash
@@ -87,7 +89,7 @@ ddb pair 192.168.1.50:51234
 ddb devices
 ```
 
-El puerto de `ddbd pair` cambia cada vez y solo sirve para emparejar.
+El puerto para emparejar cambia cada vez y solo sirve para emparejar.
 
 | Situación | Qué hacer |
 |---|---|
@@ -227,13 +229,31 @@ ddb run ./salida --id mi-app --exe MiApp.exe -- --verbose
 
 | Comando | Qué hace |
 |---|---|
-| `ddbd` | Inicia el agente |
+| `ddbd` | Inicia el agente, con interfaz si hay una terminal |
 | `ddbd pair` | Muestra un código para emparejar |
 | `ddbd peers` | Computadoras autorizadas |
 | `ddbd revoke <nombre>` | Les quita el acceso, con efecto inmediato para conexiones nuevas |
 | `ddbd autostart on\|off` | Inicio automático con la sesión |
 
-Opciones: `--port N` (por defecto 47800), `--no-mdns`, `--allow-public`, `--allow-admin`.
+Opciones: `--port N` (por defecto 47800), `--no-mdns`, `--no-ui`, `--allow-public`, `--allow-admin`.
+
+### Interfaz del agente
+
+| Tecla | Qué hace |
+|---|---|
+| `Tab`, `←` `→` o `1` `2` `3` | Cambia de pestaña: Apps, Computadoras, Actividad |
+| `↑` `↓` | Elige una app o una computadora |
+| `p` | Muestra un código para emparejar |
+| `d` | Detiene la app elegida |
+| `x` | Desinstala la app, o le quita el acceso a la computadora. Pide confirmación |
+| `q` | Sale. Si hay apps corriendo, pide confirmación |
+| `Ctrl+C` | Sale sin preguntar |
+
+También funciona con el mouse. La pestaña Apps muestra en vivo el final del log de la app elegida.
+
+Desde ahí no se inician apps: los argumentos y las variables que necesitan los manda `ddb-dev`.
+
+Sin terminal (doble clic en Linux, inicio automático en Linux y macOS, salida a un archivo) o con `--no-ui`, el agente funciona igual y solo escribe mensajes simples.
 
 ## Dónde queda cada cosa
 

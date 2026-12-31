@@ -1,10 +1,16 @@
 #include "trust.h"
 
 #include <algorithm>
+#include <mutex>
 
 #include "util.h"
 
+// La interfaz del agente y sus conexiones usan la lista desde varios hilos.
+static std::recursive_mutex g_store;
+using Lock = std::lock_guard<std::recursive_mutex>;
+
 std::vector<Peer> TrustStore::all() const {
+    Lock l(g_store);
     std::vector<Peer> out;
     for (auto& line : split(read_file(config_dir() / file_), '\n')) {
         auto f = split(line, '\t');
@@ -28,6 +34,7 @@ bool TrustStore::contains(const std::string& fp) const {
 }
 
 void TrustStore::put(const Peer& p) {
+    Lock l(g_store);
     auto v = all();
     v.erase(std::remove_if(v.begin(), v.end(), [&](const Peer& x) { return x.fingerprint == p.fingerprint; }), v.end());
     v.push_back(p);
@@ -43,7 +50,14 @@ std::optional<Peer> TrustStore::find(const std::string& key) const {
     return hits[0];
 }
 
+fs::file_time_type TrustStore::changed() const {
+    std::error_code ec;
+    auto t = fs::last_write_time(config_dir() / file_, ec);
+    return ec ? fs::file_time_type{} : t;
+}
+
 bool TrustStore::remove(const std::string& key) {
+    Lock l(g_store);
     auto hit = find(key);
     if (!hit) return false;
     auto v = all();

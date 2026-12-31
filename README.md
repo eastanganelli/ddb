@@ -1,49 +1,52 @@
 # ddb: Desktop Debug Bridge
 
-Como `adb` por Wi-Fi, pero para apps de escritorio en Windows, macOS y Linux: compilás en un contenedor Linux, la app corre en otra PC y sus logs aparecen en tu consola.
+**English** | [Español](README.es.md)
 
-| Pieza | Dónde corre | Qué hace |
+Like `adb` over Wi-Fi, but for desktop apps on Windows, macOS and Linux: you build in a Linux container, the app runs on another PC, and its logs show up in your console.
+
+| Piece | Runs on | What it does |
 |---|---|---|
-| `ddb-dev` | contenedor | Detecta el lenguaje, compila para el sistema de la otra PC y la ejecuta o debuggea |
-| `ddb` | contenedor | Empareja equipos, copia solo lo que cambió, inicia, detiene y muestra logs |
-| `ddbd` | PC de prueba | Agente. No sabe de lenguajes: recibe archivos, lanza un ejecutable y devuelve su salida |
+| `ddb-dev` | container | Detects the language, builds for the other PC's system, and runs or debugs the app there |
+| `ddb` | container | Pairs devices, copies only what changed, starts and stops apps, and shows logs |
+| `ddbd` | test PC | Agent. Knows nothing about languages: it receives files, launches an executable and returns its output |
 
-Lenguajes: .NET, C++, Rust, Python, Node y Electron.
+Languages: .NET, C++, Rust, Python, Node and Electron.
 
-## Inicio rápido
+## Quick start
 
 ```bash
-# 1. Imagen de desarrollo y agentes para cada sistema (quedan en dist/)
+# 1. Development image, and agents for each system (written to dist/)
 docker build -t ddb-dev -f container/Dockerfile .
-docker build --target agents -o dist -f container/Dockerfile .
+docker build --target agents -o dist -f container/Dockerfile .   # or download them from Releases
 
-# 2. En la PC de prueba, con tu usuario normal
-ddbd                  # deja el agente corriendo
-ddbd pair             # en otra terminal: muestra dirección y código
+# 2. On the test PC, as your regular user
+ddbd                  # opens the agent; press p to get an address and a code
 
-# 3. Contenedor con tu proyecto
-docker run -it --rm -v ddb-home:/ddb-home -v "$PWD/mi-app:/work/mi-app" -w /work/mi-app ddb-dev
+# 3. Container with your project
+docker run -it --rm -v ddb-home:/ddb-home -v "$PWD/my-app:/work/my-app" -w /work/my-app ddb-dev
 
-# 4. Adentro del contenedor
-ddb pair 192.168.1.50:51234      # la dirección que mostró ddbd pair; una sola vez
-ddb-dev debug                    # compila, instala, inicia y muestra los logs en vivo
+# 4. Inside the container
+ddb pair 192.168.1.50:51234      # the address shown by the agent; only once
+ddb-dev debug                    # builds, installs, starts and streams the logs
 ```
 
-Hay también una [imagen liviana](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, sin compiladores, para sumarle solo lo que use tu proyecto.
+There is also a [slim image](docs/USO.md#instalación), `ghcr.io/eastanganelli/ddb`, with no compilers, so you can add only what your project uses.
 
-## Documentación
+## Documentation
 
-- [Guía de uso](docs/USO.md): instalación, emparejamiento, debug, comandos y problemas frecuentes.
-- [Guía de desarrollo](docs/DESARROLLO.md): arquitectura, protocolo, recetas, pruebas y límites conocidos.
+The guides and the messages printed by the tools are in Spanish.
 
-## Estado
+- [User guide](docs/USO.md): installation, pairing, debugging, commands and troubleshooting.
+- [Developer guide](docs/DESARROLLO.md): architecture, protocol, recipes, tests and known limits.
 
-Versión 0.1, experimental. El núcleo pasa sus pruebas en Linux. El agente de Windows se probó con Wine, todavía no en un Windows real, y el de macOS compila pero nunca se ejecutó. El detalle está en [qué está probado](docs/DESARROLLO.md#qué-está-probado).
+## Status
 
-## Seguridad
+Version 0.1, experimental. The core passes its tests on Linux. On real Windows and macOS machines, only agent startup has been verified; on Windows it was also tested with Wine. See [what has been tested](docs/DESARROLLO.md#qué-está-probado) for details.
 
-`ddbd` ejecuta lo que le mande un equipo autorizado. Usalo en redes de confianza y leé [Seguridad](docs/USO.md#seguridad) antes de dejarlo permanente.
+## Security
 
-## Licencia
+`ddbd` runs whatever an authorized computer sends it. Use it on trusted networks, and read [Security](docs/USO.md#seguridad) before leaving it running permanently.
 
-[MIT](LICENSE). El código de terceros conserva su licencia: ver [THIRD_PARTY.md](THIRD_PARTY.md).
+## License
+
+[MIT](LICENSE). Third-party code keeps its own license: see [THIRD_PARTY.md](THIRD_PARTY.md).

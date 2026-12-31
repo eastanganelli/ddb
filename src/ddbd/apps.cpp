@@ -38,6 +38,23 @@ std::string App::status() {
     return "termino con codigo " + std::to_string(p->exit_code());
 }
 
+bool App::running() {
+    auto p = process();
+    return p && p->running();
+}
+
+std::string App::log_tail(size_t max) const {
+    std::ifstream f(dir_ / "log.txt", std::ios::binary | std::ios::ate);
+    if (!f) return "";
+    auto size = (uint64_t)f.tellg(), from = size > max ? size - max : 0;
+    f.seekg((std::streamoff)from);
+    std::string s((size_t)(size - from), '\0');
+    f.read(s.data(), (std::streamsize)s.size());
+    s.resize((size_t)std::max<std::streamsize>(f.gcount(), 0));
+    if (from) s.erase(0, s.find('\n') + 1);  // si no hay ninguno, npos + 1 = 0: queda todo
+    return s;
+}
+
 // En Windows un .exe recien cerrado (o el antivirus) puede retener el archivo un instante.
 template <class F>
 static void retry_locked(const std::string& what, F op) {
